@@ -5,10 +5,11 @@
 4 слов подряд с файлом образцов или 3 слов с фразой в «ёлочках» (двухсловная —
 целиком) — сигнал: фраза взята оттуда.
 Её нужно переписать своей на том же приёме — если только автор не надиктовал
-её сам в этой сессии.
+её сам в этой сессии. Для этого есть --allow: файл с надиктовкой автора.
+Фраза, которая есть и в образцах, и в надиктовке, — его слова, она не выводится.
 
 Запуск:
-    python3 ngram_check.py ТЕКСТ.txt ОБРАЗЦЫ.md [ЕЩЁ.md ...] [-n 4]
+    python3 ngram_check.py ТЕКСТ.txt ОБРАЗЦЫ.md [ЕЩЁ.md ...] [-n 4] [--allow НАДИКТОВКА.txt]
     echo "текст" | python3 ngram_check.py - ОБРАЗЦЫ.md
 """
 import argparse
@@ -32,6 +33,8 @@ def main():
     ap.add_argument("text", help="файл с новым текстом или - для stdin")
     ap.add_argument("samples", nargs="+", help="файлы образцов")
     ap.add_argument("-n", type=int, default=4, help="длина совпадения в словах (4)")
+    ap.add_argument("--allow", action="append", default=[],
+                    help="файл со словами автора из этой сессии: совпадения с ним не выводятся")
     a = ap.parse_args()
 
     text = sys.stdin.read() if a.text == "-" else open(a.text, encoding="utf-8").read()
@@ -44,15 +47,21 @@ def main():
             qw = words(q)
             short_grams |= ngrams(qw, 3) if len(qw) >= 3 else ({tuple(qw)} if len(qw) == 2 else set())
 
+    allow = set()
+    for f in a.allow:
+        aw = words(open(f, encoding="utf-8").read())
+        for k in (2, 3, a.n):
+            allow |= ngrams(aw, k)
+
     ws = words(text)
     hits = []
     for i in range(len(ws)):
-        if tuple(ws[i:i + a.n]) in sample_grams:
-            hits.append((i, a.n))
-        elif tuple(ws[i:i + 3]) in short_grams:
-            hits.append((i, 3))
-        elif tuple(ws[i:i + 2]) in short_grams:
-            hits.append((i, 2))
+        for ln, pool in ((a.n, sample_grams), (3, short_grams), (2, short_grams)):
+            g = tuple(ws[i:i + ln])
+            if g in pool:
+                if g not in allow:
+                    hits.append((i, ln))
+                break
     if not hits:
         print("Повторов нет")
         return
