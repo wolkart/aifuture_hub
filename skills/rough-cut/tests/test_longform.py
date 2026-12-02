@@ -125,3 +125,22 @@ def test_build_and_restore_cli(tmp_path):
 def test_mmss_rounds_before_split():
     import longform
     assert longform.mmss(299.96) == "5:00.0" and longform.mmss(59.94) == "0:59.9" and longform.mmss(-1) == "0:00.0"
+
+
+def test_junk_cuts_only_listed_marks():
+    words = W("можно@40.9-41.1 нажать@41.6-41.9") + [
+        {"text": "[?1 «назват» 0.2с]", "start": 41.28, "end": 41.52, "junk": 1},
+        {"text": "[?2 звук 0.8с]", "start": 50.0, "end": 50.8, "junk": 2}]
+    cuts, unknown = lf.junk_cuts(words, [1, 7])
+    assert [(c["start"], c["end"], c["source"]) for c in cuts] == [(41.28, 41.52, "filler")]
+    assert "назват" in cuts[0]["reason"] and unknown == [7]
+    assert lf.filler_cuts(words) == []            # метка — не «э-э» из словаря: сама не режется
+
+
+def test_load_words_keeps_junk_mark(tmp_path):
+    p = tmp_path / "a.aligned.words.json"
+    p.write_text(json.dumps({"words": [{"word": "код,", "start": 1.0, "end": 1.3},
+                                       {"word": "[?1 звук 0.8с]", "start": 1.5, "end": 2.3, "junk": 1}]},
+                            ensure_ascii=False), encoding="utf-8")
+    w = lf.load_words(p, offset=0.5)
+    assert w[1] == {"text": "[?1 звук 0.8с]", "start": 1.0, "end": 1.8, "junk": 1} and "junk" not in w[0]
