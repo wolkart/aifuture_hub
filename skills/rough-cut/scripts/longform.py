@@ -9,7 +9,7 @@
             нахлёст 1 мин). Агент читает файл кусками и пишет резы по номерам фраз.
   build   — тишина по звуку (не по расшифровке: Whisper растягивает слова на тишину)
             + явные запинки «э-э / м-м», если они есть в расшифровке (Scribe их пишет,
-            Whisper обычно нет) + резы по смыслу из plan.json → один cut-list и
+            Whisper обычно нет) + метки align.py из "junk" + резы по смыслу из plan.json → один cut-list и
             короткий отчёт-шлюз: было → стало, смысловые резы с номерами, «решай сам».
   restore — «верни 3, 7»: номера из отчёта → keep в plan.json → build заново,
             без повторного анализа.
@@ -18,7 +18,9 @@ plan.json (пишет агент по правилам decide-rules.md, разд
   {"cuts":   [{"phrases": [43, 46], "why": "блуждание по настройкам (~36 с)"},
               {"from": "a:59", "to": "b:62", "why": "…"}, {"from": "t:1669.5", "to": "t:1702", "why": "…"}],
    "decide": [{"phrases": [120, 141], "why": "отступление про карты"}],
-   "keep":   [3, 7]}
+   "keep":   [3, 7],
+   "junk":   [2, 5, 11]}
+junk — номера меток [?N …] из align.py (звук между словами), которые резать.
 Якоря: a:N — сразу после фразы N, b:N — перед фразой N, t:X — секунда видео,
 w:N:K — начало K-го слова фразы N. phrases [N, M] = фразы N…M вместе с паузами вокруг.
 Время везде — видео (звук минус sync.offset_s), как в cut-list.
@@ -50,7 +52,8 @@ PRIORITY = {"semantic": 4, "retake": 3, "filler": 2, "silence": 1}
 def load_words(path, offset=0.0):
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     return [{"text": (w.get("word") or w.get("text") or "").strip(),
-             "start": round(float(w["start"]) - offset, 3), "end": round(float(w["end"]) - offset, 3)}
+             "start": round(float(w["start"]) - offset, 3), "end": round(float(w["end"]) - offset, 3),
+             **({"junk": w["junk"]} if "junk" in w else {})}
             for w in d["words"] if (w.get("word") or w.get("text") or "").strip()]
 
 
@@ -131,6 +134,16 @@ def filler_cuts(words):
     return [{"start": round(max(0.0, w["start"] - 0.03), 3), "end": round(w["end"] + 0.03, 3), "action": "cut",
              "source": "filler", "reason": f"запинка «{w['text']}»", "confidence": 0.9}
             for w in words if FILLER.match(w["text"].strip(".,!?…—-").lower())]
+
+
+def junk_cuts(words, ids):
+    """Метки align.py «[?N …]», отобранные агентом в plan.json → резы. Время меток уже
+    с запасом от соседних слов, поэтому без полей. → (резы, номера, которых нет в расшифровке)."""
+    marks = {w["junk"]: w for w in words if "junk" in w}
+    cuts = [{"start": marks[n]["start"], "end": marks[n]["end"], "action": "cut", "source": "filler",
+             "reason": f"звук без слов {marks[n]['text']}", "confidence": 0.8}
+            for n in sorted(set(ids)) if n in marks]
+    return cuts, sorted(set(ids) - set(marks))
 
 
 def merge(cuts):
@@ -231,7 +244,10 @@ def cmd_build(args):
     dur = base["duration_s"]
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else {}
     sem, returned = semantic_cuts(plan, phr, dur)
-    cuts = merge([s for s in base["segments"] if s["action"] == "cut"] + filler_cuts(words) + sem)
+    junk, unknown = junk_cuts(words, plan.get("junk", []))
+    if unknown:
+        print(f"⚠ меток {unknown} нет в расшифровке — пропустил (расшифровка не та, что в lines?)", file=sys.stderr)
+    cuts = merge([s for s in base["segments"] if s["action"] == "cut"] + filler_cuts(words) + junk + sem)
     meta = {k: base[k] for k in base if k not in ("version", "segments")}
     d = cutlist.from_cuts(meta, cuts)
     out = Path(args.out or cutlist.export_dir(args.video) / (Path(args.video).stem + ".cutlist.json"))
