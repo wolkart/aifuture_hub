@@ -38,7 +38,7 @@
 | `references/brief.md` | Шаблон ТЗ: что видит писатель, что — проверяющий |
 | `references/platforms/telegram.md`, `threads-x.md`, `linkedin.md`, `instagram-caption.md` | Конвенции площадок |
 | `references/platforms/profile.md` | Шапка профиля, описание канала, приветствие бота: лимиты знаков и задача каждого |
-| `references/purposes/selling.md` + `frameworks/hormozi.md`, `ogilvy.md` | Только по прямой просьбе: продающий пост, запуск, оффер |
+| `references/purposes/selling.md` | Только по прямой просьбе: продающий пост, запуск, оффер. Уравнение ценности и усилители Хормози, стопка, первая строка по Огилви |
 | `scripts/ngram_check.py` | Находит фразы, переписанные из образцов дословно; запускает проверяющий |
 
 Голос — `skills/brand-voice/references/brand-voice.md` (одна страница) + файл образцов автора (путь в `CLAUDE.md` проекта).
