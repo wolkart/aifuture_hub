@@ -269,3 +269,146 @@ def test_posters_and_format_from_real_video(tmp_path):
     assert by["v"]["poster"] == "posters/v.jpg" and (lib / "_каталог/posters/v.jpg").stat().st_size
     assert res["posters_made"] == 2
     assert catalog.build(lib, use_ffmpeg=True, tpl_info={})["posters_made"] == 0   # кэш
+
+
+# ── вкладки и разделы ────────────────────────────────────────────────────────
+
+def write_sections(lib, data):
+    p = lib / "_каталог" / "sections.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def test_sections_and_tabs(tmp_path):
+    wide = scene("wide-num", template="wide_number", layout="overlay")
+    lib = make_lib(tmp_path, [scene(), wide])
+    write_sections(lib, {"sections": [{"key": "hook", "title": "Хук и бренд"}], "map": {"tg-coin": "hook"}})
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    by = {a["id"]: a for a in data["assets"]}
+    assert (by["tg-coin"]["section"], by["tg-coin"]["tab"]) == ("hook", "v")
+    assert (by["wide-num"]["section"], by["wide-num"]["tab"]) == ("", "h")
+    assert data["tabs"] == {"v": 1, "h": 1}
+    assert data["sections"][0] == {"key": "hook", "title": "Хук и бренд"}
+
+
+def test_no_sections_file_falls_back(tmp_path):
+    lib = make_lib(tmp_path, [scene()])
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    assert data["assets"][0]["section"] == "" and data["sections"] == []
+
+
+# ── образцы шаблонов ─────────────────────────────────────────────────────────
+
+def write_samples(lib, samples, rendered=()):
+    d = lib / catalog.SAMPLES
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "samples.json").write_text(json.dumps({"version": 1, "samples": samples}, ensure_ascii=False),
+                                    encoding="utf-8")
+    for id_ in rendered:
+        (d / id_).mkdir(parents=True, exist_ok=True)
+        (d / id_ / f"{id_}.mp4").write_bytes(b"0123456789")
+        (d / id_ / f"{id_}-preview.png").write_bytes(b"0123456789")
+        (d / id_ / "meta.json").write_text(json.dumps(
+            {"hash": "x", "duration": 4.0, "size": [1080, 1920], "events": [{"t": 0.2, "what": "вход"}]}),
+            encoding="utf-8")
+
+
+SAMPLES = [
+    {"id": "card-tgbot", "source": "card", "template": "tgbot", "title": "Бот в Telegram отвечает",
+     "when": "показать, как бот отвечает в чате", "tags": ["бот", "telegram"], "duration": 4.0, "slots": {}},
+    {"id": "wide-number", "source": "scene", "template": "wide_number", "title": "Крупное число (16:9)",
+     "when": "одна цифра крупно", "tags": ["цифра"], "slots": {}},
+]
+
+
+def test_samples_listed_with_own_numbers(tmp_path):
+    lib = make_lib(tmp_path, [scene()])
+    before = (lib / "index.json").read_text(encoding="utf-8")
+    write_samples(lib, SAMPLES, rendered=["card-tgbot"])
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    by = {a["id"]: a for a in data["assets"]}
+    t, w = by["card-tgbot"], by["wide-number"]
+    assert t["kind"] == w["kind"] == "sample" and by["tg-coin"]["no"] == 1
+    assert {t["no"], w["no"]} == {2, 3}
+    nums = json.loads(catalog.numbers_path(lib).read_text(encoding="utf-8"))["numbers"]
+    assert nums["образец:card-tgbot"] == t["no"] and "card-tgbot" not in nums
+    assert t["video"] == "../_%D0%BE%D0%B1%D1%80%D0%B0%D0%B7%D1%86%D1%8B/card-tgbot/card-tgbot.mp4"
+    assert t["duration"] == 4.0 and t["events"] == [{"t": 0.2, "what": "вход"}]
+    assert t["title"] == "Бот в Telegram отвечает" and t["when"] == "показать, как бот отвечает в чате"
+    assert t["tpl_id"] == "tgbot" and t["tab"] == "v"
+    assert w["video"] is None and "не отрендерен" in w["note"] and w["tab"] == "h"
+    assert (lib / "index.json").read_text(encoding="utf-8") == before
+
+
+def test_sample_number_stable_after_asset_added(tmp_path):
+    lib = make_lib(tmp_path, [scene()])
+    write_samples(lib, SAMPLES[:1], rendered=["card-tgbot"])
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    make_lib(tmp_path, [scene(), broll()])
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    by = {a["id"]: a["no"] for a in data["assets"]}
+    assert by == {"tg-coin": 1, "card-tgbot": 2, "gh-repo": 3}
+
+
+def test_which_sample_and_report_counts_new(tmp_path):
+    lib = make_lib(tmp_path, [scene()])
+    write_samples(lib, SAMPLES[:1], rendered=["card-tgbot"])
+    res = catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    assert "Новые номера: 2 (№1–2)" in catalog.report(res, catalog.numbers_path(lib))
+    out = catalog.which(lib, 2)
+    assert "образец card-tgbot" in out and "шаблон: tgbot" in out and "samples.py render --only card-tgbot" in out
+
+
+# ── стиль ────────────────────────────────────────────────────────────────────
+
+def test_style_from_settings(tmp_path):
+    lib = make_lib(tmp_path / "lib", [scene()])
+    cfg = tmp_path / "cfg"
+    (cfg / "fonts").mkdir(parents=True)
+    (cfg / "fonts" / "Main.ttf").write_bytes(b"ttf")
+    st = cfg / "reel.settings.json"
+    st.write_text(json.dumps({"тема": {"вторичный": "#6695F1", "акцент": "коралл",
+                                       "акценты": {"коралл": {"на_тёмном": "#D97757", "на_светлом": "#C25A38"}},
+                                       "шрифты": {"основной": "fonts/Main.ttf"}}}, ensure_ascii=False),
+                  encoding="utf-8")
+    scene_ = {"name": "Экран + камера", "w": 1920, "h": 1080,
+              "rects": [{"label": "Камера", "x": 1510, "y": 190, "w": 410, "h": 700, "kind": "face"}]}
+    (lib / "_каталог").mkdir(exist_ok=True)
+    (lib / "_каталог" / "style.json").write_text(json.dumps({
+        "formats": [{"name": "Разговорный", "settings": str(st)},
+                    {"name": "Пропавший", "settings": str(tmp_path / "нет.json")}],
+        "scenes": [scene_], "motion": ["вход 0,26 с"]}, ensure_ascii=False), encoding="utf-8")
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    f, gone = data["style"]["formats"]
+    assert f["name"] == "Разговорный" and f["accent"] == "коралл" and not f["missing"]
+    assert f["colors"]["secondary"] == "#6695F1" and f["colors"]["accent"] == "#D97757"
+    assert f["colors"]["accent_on_light"] == "#C25A38" and f["gradient"] is None
+    assert f["fonts"]["main"] == "fonts/Main.ttf" and (lib / "_каталог" / "fonts" / "Main.ttf").exists()
+    assert gone["missing"] is True and gone["name"] == "Пропавший"
+    assert data["style"]["scenes"] == [scene_] and data["style"]["motion"] == ["вход 0,26 с"]
+
+
+def test_no_style_file(tmp_path):
+    lib = make_lib(tmp_path, [scene()])
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    assert data["style"] is None
+
+
+def test_page_has_tabs_sections_and_style(tmp_path):
+    lib = make_lib(tmp_path, [scene(), scene("wide-num", template="wide_number")])
+    write_sections(lib, {"sections": [{"key": "hook", "title": "Хук и бренд"}], "map": {"tg-coin": "hook"}})
+    (lib / "_каталог" / "style.json").write_text(json.dumps({"formats": [], "scenes": [], "motion": ["x"]}),
+                                                encoding="utf-8")
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    html = (lib / "_каталог" / "index.html").read_text(encoding="utf-8")
+    assert 'id="tabs"' in html and 'id="style"' in html and 'id="hint"' in html
+    for hook in ("data-tab=\"v\"", "data-tab=\"h\"", "data-tab=\"style\"", "key: 'section'"):
+        assert hook in html
+    assert "key: 'format'" not in html          # формат — это вкладки, а не ряд фильтров
+    assert not re.search(r'(src|href)\s*=\s*"(https?:)?//', html)
