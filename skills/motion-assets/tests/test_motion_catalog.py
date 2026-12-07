@@ -269,3 +269,31 @@ def test_posters_and_format_from_real_video(tmp_path):
     assert by["v"]["poster"] == "posters/v.jpg" and (lib / "_каталог/posters/v.jpg").stat().st_size
     assert res["posters_made"] == 2
     assert catalog.build(lib, use_ffmpeg=True, tpl_info={})["posters_made"] == 0   # кэш
+
+
+# ── вкладки и разделы ────────────────────────────────────────────────────────
+
+def write_sections(lib, data):
+    p = lib / "_каталог" / "sections.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def test_sections_and_tabs(tmp_path):
+    wide = scene("wide-num", template="wide_number", layout="overlay")
+    lib = make_lib(tmp_path, [scene(), wide])
+    write_sections(lib, {"sections": [{"key": "hook", "title": "Хук и бренд"}], "map": {"tg-coin": "hook"}})
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    by = {a["id"]: a for a in data["assets"]}
+    assert (by["tg-coin"]["section"], by["tg-coin"]["tab"]) == ("hook", "v")
+    assert (by["wide-num"]["section"], by["wide-num"]["tab"]) == ("", "h")
+    assert data["tabs"] == {"v": 1, "h": 1}
+    assert data["sections"][0] == {"key": "hook", "title": "Хук и бренд"}
+
+
+def test_no_sections_file_falls_back(tmp_path):
+    lib = make_lib(tmp_path, [scene()])
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    assert data["assets"][0]["section"] == "" and data["sections"] == []

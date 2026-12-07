@@ -240,9 +240,27 @@ def rel_url(out, path):
     return quote(Path(rel).as_posix(), safe="/")
 
 
+# ── разделы ──────────────────────────────────────────────────────────────────
+
+SECTIONS = "sections.json"
+
+
+def load_sections(lib):
+    """<библиотека>/_каталог/sections.json → {"order": [{key, title}], "map": {id: key}}.
+    Разделы — по назначению в ролике (хук, цифра, сравнение…); файл личный, ведётся в библиотеке.
+    Нет файла — пусто: раздел у карточки "", фильтр «приём» работает как раньше."""
+    p = Path(lib) / CATALOG / SECTIONS
+    if not p.exists():
+        return {"order": [], "map": {}}
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    order = [{"key": str(s["key"]), "title": str(s.get("title") or s["key"])}
+             for s in raw.get("sections") or [] if isinstance(s, dict) and s.get("key")]
+    return {"order": order, "map": {str(k): str(v) for k, v in (raw.get("map") or {}).items()}}
+
+
 # ── сборка ───────────────────────────────────────────────────────────────────
 
-def card(lib, out, entry, no, tpl_info, media):
+def card(lib, out, entry, no, tpl_info, media, section=""):
     lib = Path(lib)
     tpl = tpl_info.get(entry.get("template") or "")
     title, about = split_describes(entry.get("describes") or "")
@@ -262,6 +280,7 @@ def card(lib, out, entry, no, tpl_info, media):
              if isinstance(rel, str) and (lib / rel).is_file()]
     if not files and media["video"]:
         files = [{"label": "mp4", "url": rel_url(out, lib / media["video"])}]
+    fmt = frame_format(media["dims"], entry)
     return {
         "no": no,
         "id": entry["id"],
@@ -270,7 +289,9 @@ def card(lib, out, entry, no, tpl_info, media):
         "kind": kind,
         "layout": entry.get("layout"),
         "theme": entry.get("theme"),
-        "format": frame_format(media["dims"], entry),
+        "format": fmt,
+        "tab": "h" if fmt == "16:9" else "v",
+        "section": section,
         "duration": float(entry.get("duration") or 0),
         "template": tpl["title"] if tpl else "",
         "tpl_id": entry.get("template") or "",
@@ -325,11 +346,14 @@ def build(lib, out=None, use_ffmpeg=None, tpl_info=None, workers=6):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         medias = list(pool.map(lambda e: prepare_media(lib, out, e, use_ffmpeg), entries))
-    items = [card(lib, out, e, numbers["numbers"][e["id"]], tpl_info, m)
+    sections = load_sections(lib)
+    items = [card(lib, out, e, numbers["numbers"][e["id"]], tpl_info, m, sections["map"].get(e["id"], ""))
              for e, m in zip(entries, medias)]
     items.sort(key=lambda a: a["no"])
+    tabs = {"v": sum(a["tab"] == "v" for a in items), "h": sum(a["tab"] == "h" for a in items)}
     data = {"version": 1, "built": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "library": lib.name, "count": len(items), "assets": items}
+            "library": lib.name, "count": len(items), "tabs": tabs, "sections": sections["order"],
+            "assets": items}
     write_json(out / "data.json", data)
     html = out / "index.html"
     html.write_text(render_html(data), encoding="utf-8")
