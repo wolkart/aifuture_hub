@@ -351,3 +351,20 @@ def test_tidy_done_keeps_publication_texts_next_to_reels(tmp_path):
     acts = {p.name for a, p, _, _ in tidy.plan_done(ex) if a == "delete"}
     assert "R — YouTube.txt" not in acts
     assert "заметка.txt" in acts and "_сборка" in acts
+
+
+def test_sfx_folder_levels_trim_own_sounds(tmp_path):
+    """<папка звуков>/levels.json — поправка громкости своего звука в дБ поверх db из плана."""
+    import importlib.util, json
+    if importlib.util.find_spec("numpy") is None:
+        pytest.skip("numpy только в uv-окружении sfx.py")
+    import sfx
+    for stem in ("reward", "pop"):
+        sfx.write_wav(tmp_path / f"{stem}.wav", sfx.synth("tap"))
+    (tmp_path / "levels.json").write_text(json.dumps({"reward": -6, "_": "заметка"}), encoding="utf-8")
+    peak = lambda name: abs(sfx.place([(0.1, name, 0, None)], 1.0, tmp_path)).max()
+    assert abs(peak("pop") - 1.0) < 0.01                          # без поправки — как было
+    assert abs(peak("reward") - 10 ** (-6 / 20)) < 0.01           # −6 дБ из levels.json
+    assert abs(abs(sfx.place([(0.1, "reward", -10, None)], 1.0, tmp_path)).max() - 10 ** (-16 / 20)) < 0.01
+    (tmp_path / "levels.json").write_text("{битый", encoding="utf-8")
+    assert abs(peak("reward") - 1.0) < 0.01                       # битый файл — без поправки, не падаем

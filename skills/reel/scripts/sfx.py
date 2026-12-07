@@ -15,6 +15,8 @@
 Своя папка звуков в настройках (папки.звуки) перебивает синтез по имени файла: whoosh.wav и т. д.
 Вариации: pop.wav, pop-2.wav, pop-3.wav … — звучат по очереди (одинаковые появления подряд не
 звучат одинаково, как у монтажёров с библиотекой звуков).
+Громкость своего звука — поправка в дБ в <папка звуков>/levels.json ({"reward": -4}): добавляется к db
+из плана и шаблона, так один файл правит звук во всех роликах и сценах.
 
 В plan.json:
   "sfx": [{"at": <якорь>, "sound": "whoosh", "db": -8, "dur": 0.6, "shift": 0.0}]
@@ -232,15 +234,29 @@ def sound(name, dur=None, folder=None, k=0):
     return synth(name, dur)
 
 
+def levels(folder):
+    """<папка звуков>/levels.json → {звук: поправка дБ}. Нет файла или он битый — без поправок."""
+    p = Path(folder) / "levels.json" if folder else None
+    if not p or not p.exists():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: float(v) for k, v in raw.items() if not k.startswith("_") and isinstance(v, (int, float))}
+
+
 def place(events, total, folder=None):
-    """events: [(t, name, db, dur)] → стерео дорожка длиной total секунд; вариации звука — по очереди."""
+    """events: [(t, name, db, dur)] → стерео дорожка длиной total секунд; вариации звука — по очереди;
+    поправка громкости своего звука — из levels.json папки звуков."""
     bed = np.zeros((int(total * SR) + SR, 2), np.float32)
+    trim = levels(folder)
     seen = {}
     for t, name, db, dur in sorted(events, key=lambda e: e[0]):
         k = seen.get(name, 0)
         seen[name] = k + 1
         y = sound(name, dur, folder, k)
-        y = y / (np.abs(y).max() + 1e-9) * 10 ** (db / 20)
+        y = y / (np.abs(y).max() + 1e-9) * 10 ** ((db + trim.get(name, 0.0)) / 20)
         i = max(0, int(t * SR))
         j = min(len(bed), i + len(y))
         bed[i:j] += y[:j - i]
