@@ -258,17 +258,60 @@ def load_sections(lib):
     return {"order": order, "map": {str(k): str(v) for k, v in (raw.get("map") or {}).items()}}
 
 
+# ── образцы шаблонов ─────────────────────────────────────────────────────────
+
+SAMPLES = "_образцы"
+SAMPLE_KEY = "образец:"      # префикс номера образца в numbers.json: id образца не столкнётся с ассетом
+
+
+def load_samples(lib):
+    """<библиотека>/_образцы/samples.json → записи в виде ассета (kind "sample").
+    Образец — шаблон с примерным текстом, чтобы видеть, как он выглядит: в index.json его нет и
+    быть не должно (/reel берёт оттуда вставки по словам и вставил бы заглушку). Файлы —
+    _образцы/<id>/<id>.mp4 и -preview.png, длина и события — из meta.json рядом (пишет samples.py)."""
+    p = Path(lib) / SAMPLES / "samples.json"
+    if not p.exists():
+        return []
+    out = []
+    for smp in json.loads(p.read_text(encoding="utf-8")).get("samples") or []:
+        if not isinstance(smp, dict) or not smp.get("id"):
+            continue
+        id_ = str(smp["id"])
+        meta_p = Path(lib) / SAMPLES / id_ / "meta.json"
+        meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
+        out.append({
+            "id": id_, "kind": "sample", "source": smp.get("source") or "card",
+            "template": smp.get("template") or "", "title": smp.get("title") or id_,
+            "about": smp.get("about") or "", "when": smp.get("when") or "",
+            "tags": smp.get("tags") or [], "theme": smp.get("theme") or "dark",
+            "layout": meta.get("layout") or smp.get("layout") or "full",
+            "duration": meta.get("duration") or smp.get("duration") or 0,
+            "events": meta.get("events") or [], "size": meta.get("size"),
+            "files": {"mp4": f"{SAMPLES}/{id_}/{id_}.mp4", "preview": f"{SAMPLES}/{id_}/{id_}-preview.png"},
+        })
+    return out
+
+
+def number_key(entry):
+    return (SAMPLE_KEY + entry["id"]) if entry.get("kind") == "sample" else entry["id"]
+
+
 # ── сборка ───────────────────────────────────────────────────────────────────
 
 def card(lib, out, entry, no, tpl_info, media, section=""):
     lib = Path(lib)
     tpl = tpl_info.get(entry.get("template") or "")
-    title, about = split_describes(entry.get("describes") or "")
+    kind = entry.get("kind")
+    if kind == "sample":
+        title, about = entry["title"], entry.get("about") or ""
+    else:
+        title, about = split_describes(entry.get("describes") or "")
     if not title:
         title, about = (tpl["title"] if tpl else entry["id"]), ""
-    kind = entry.get("kind")
     if media["video"]:
         note = ""
+    elif kind == "sample":
+        note = "образец не отрендерен: samples.py render"
     elif media["other"]:
         note = "оверлей с альфой: в браузере только кадр, в монтажку — .mov"
     else:
@@ -280,7 +323,11 @@ def card(lib, out, entry, no, tpl_info, media, section=""):
              if isinstance(rel, str) and (lib / rel).is_file()]
     if not files and media["video"]:
         files = [{"label": "mp4", "url": rel_url(out, lib / media["video"])}]
-    fmt = frame_format(media["dims"], entry)
+    fmt = frame_format(media["dims"] or entry.get("size"), entry)
+    if kind == "sample":
+        group = tpl["title"] if tpl else "карточки /reel"
+    else:
+        group = tpl["title"] if tpl else ("свой б-ролл" if kind == "broll" else "без шаблона")
     return {
         "no": no,
         "id": entry["id"],
@@ -295,8 +342,8 @@ def card(lib, out, entry, no, tpl_info, media, section=""):
         "duration": float(entry.get("duration") or 0),
         "template": tpl["title"] if tpl else "",
         "tpl_id": entry.get("template") or "",
-        "group": tpl["title"] if tpl else ("свой б-ролл" if kind == "broll" else "без шаблона"),
-        "when": when_text(entry, tpl),
+        "group": group,
+        "when": (entry.get("when") if kind == "sample" else "") or when_text(entry, tpl),
         "tags": [str(t) for t in entry.get("tags") or []],
         "events": [{"t": ev["t"], "what": ev["what"]} for ev in entry.get("events") or []
                    if isinstance(ev, dict) and "t" in ev and ev.get("what")],
@@ -316,6 +363,21 @@ def which(lib, number):
     ids = [i for i, n in nums.items() if n == number]
     if not ids:
         return f"№{number}: в каталоге нет (numbers.json — {numbers_path(lib)})"
+    if ids[0].startswith(SAMPLE_KEY):
+        sid = ids[0][len(SAMPLE_KEY):]
+        smp = next((e for e in load_samples(lib) if e["id"] == sid), None)
+        if smp is None:
+            return f"№{number} → образец {sid}: в samples.json уже нет"
+        raw = next(e for e in json.loads((Path(lib) / SAMPLES / "samples.json").read_text(encoding="utf-8"))["samples"]
+                   if e.get("id") == sid)
+        where = (TEMPLATES / (smp["template"] + ".py")) if smp["source"] == "scene" else "карточка /reel (cards.TEMPLATES)"
+        return "\n".join([
+            f"№{number} → образец {sid} ({smp['source']})",
+            f"шаблон: {smp['template']} → {where}",
+            f"слоты образца: {Path(lib) / SAMPLES / 'samples.json'}",
+            "слоты: " + json.dumps(raw.get("slots") or {}, ensure_ascii=False)[:600],
+            f"перерендер: python3 scripts/samples.py render --only {sid}",
+        ])
     entry = next((e for e in library.load(lib)["assets"] if isinstance(e, dict) and e.get("id") == ids[0]), None)
     if entry is None:
         return f"№{number} → {ids[0]}: в index.json уже нет (ассет удалён)"
@@ -340,14 +402,14 @@ def build(lib, out=None, use_ffmpeg=None, tpl_info=None, workers=6):
     tpl_info = template_info() if tpl_info is None else tpl_info
 
     index = library.load(lib)
-    entries = [e for e in index["assets"] if isinstance(e, dict) and e.get("id")]
-    numbers, added = assign_numbers([e["id"] for e in entries], load_numbers(numbers_path(lib)))
+    entries = [e for e in index["assets"] if isinstance(e, dict) and e.get("id")] + load_samples(lib)
+    numbers, added = assign_numbers([number_key(e) for e in entries], load_numbers(numbers_path(lib)))
     write_json(numbers_path(lib), numbers)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         medias = list(pool.map(lambda e: prepare_media(lib, out, e, use_ffmpeg), entries))
     sections = load_sections(lib)
-    items = [card(lib, out, e, numbers["numbers"][e["id"]], tpl_info, m, sections["map"].get(e["id"], ""))
+    items = [card(lib, out, e, numbers["numbers"][number_key(e)], tpl_info, m, sections["map"].get(e["id"], ""))
              for e, m in zip(entries, medias)]
     items.sort(key=lambda a: a["no"])
     tabs = {"v": sum(a["tab"] == "v" for a in items), "h": sum(a["tab"] == "h" for a in items)}
@@ -366,7 +428,9 @@ def report(res, numbers_file):
     playable = sum(1 for a in items if a["video"])
     lines = [f"Каталог: {res['html']} · ассетов {len(items)}"]
     if res["added"]:
-        nums = sorted(a["no"] for a in items if a["id"] in set(res["added"]))
+        added = set(res["added"])
+        nums = sorted(a["no"] for a in items
+                      if (SAMPLE_KEY + a["id"] if a["kind"] == "sample" else a["id"]) in added)
         span = f"№{nums[0]}" if len(nums) == 1 else f"№{nums[0]}–{nums[-1]}"
         lines.append(f"Новые номера: {len(nums)} ({span}) → {numbers_file}")
     else:
