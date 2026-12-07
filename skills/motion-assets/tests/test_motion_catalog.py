@@ -361,3 +361,40 @@ def test_which_sample_and_report_counts_new(tmp_path):
     assert "Новые номера: 2 (№1–2)" in catalog.report(res, catalog.numbers_path(lib))
     out = catalog.which(lib, 2)
     assert "образец card-tgbot" in out and "шаблон: tgbot" in out and "samples.py render --only card-tgbot" in out
+
+
+# ── стиль ────────────────────────────────────────────────────────────────────
+
+def test_style_from_settings(tmp_path):
+    lib = make_lib(tmp_path / "lib", [scene()])
+    cfg = tmp_path / "cfg"
+    (cfg / "fonts").mkdir(parents=True)
+    (cfg / "fonts" / "Main.ttf").write_bytes(b"ttf")
+    st = cfg / "reel.settings.json"
+    st.write_text(json.dumps({"тема": {"вторичный": "#6695F1", "акцент": "коралл",
+                                       "акценты": {"коралл": {"на_тёмном": "#D97757", "на_светлом": "#C25A38"}},
+                                       "шрифты": {"основной": "fonts/Main.ttf"}}}, ensure_ascii=False),
+                  encoding="utf-8")
+    scene_ = {"name": "Экран + камера", "w": 1920, "h": 1080,
+              "rects": [{"label": "Камера", "x": 1510, "y": 190, "w": 410, "h": 700, "kind": "face"}]}
+    (lib / "_каталог").mkdir(exist_ok=True)
+    (lib / "_каталог" / "style.json").write_text(json.dumps({
+        "formats": [{"name": "Разговорный", "settings": str(st)},
+                    {"name": "Пропавший", "settings": str(tmp_path / "нет.json")}],
+        "scenes": [scene_], "motion": ["вход 0,26 с"]}, ensure_ascii=False), encoding="utf-8")
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    f, gone = data["style"]["formats"]
+    assert f["name"] == "Разговорный" and f["accent"] == "коралл" and not f["missing"]
+    assert f["colors"]["secondary"] == "#6695F1" and f["colors"]["accent"] == "#D97757"
+    assert f["colors"]["accent_on_light"] == "#C25A38" and f["gradient"] is None
+    assert f["fonts"]["main"] == "fonts/Main.ttf" and (lib / "_каталог" / "fonts" / "Main.ttf").exists()
+    assert gone["missing"] is True and gone["name"] == "Пропавший"
+    assert data["style"]["scenes"] == [scene_] and data["style"]["motion"] == ["вход 0,26 с"]
+
+
+def test_no_style_file(tmp_path):
+    lib = make_lib(tmp_path, [scene()])
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
+    assert data["style"] is None

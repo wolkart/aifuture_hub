@@ -296,6 +296,55 @@ def number_key(entry):
     return (SAMPLE_KEY + entry["id"]) if entry.get("kind") == "sample" else entry["id"]
 
 
+# ── стиль ────────────────────────────────────────────────────────────────────
+
+STYLE = "style.json"
+REEL_SCRIPTS = HERE.parent.parent / "reel" / "scripts"   # тема автора читается тем же кодом, что у /reel
+
+
+def _format_style(name, settings_path, out):
+    """Один формат (reel.settings*.json) → цвета, акцент, шрифты (копия в <out>/fonts/)."""
+    item = {"name": name, "accent": "", "colors": {}, "gradient": None,
+            "fonts": {"main": None, "display": None}, "missing": True}
+    p = Path(str(settings_path or "")).expanduser()
+    if not p.is_file():
+        return item
+    if str(REEL_SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(REEL_SCRIPTS))
+    try:
+        import settings as reel_settings
+        t = reel_settings.load(str(p))["theme"]
+    except Exception:   # noqa: BLE001 — чужой или битый файл настроек: формат просто помечается
+        return item
+    acc = t["accent"]
+    item.update(accent=acc.get("name") or "", gradient=acc.get("gradient"), missing=False, colors={
+        "bg_dark": t["bg_dark"], "bg_light": t["bg_light"], "text_dark": t["text_dark"],
+        "secondary": t["secondary"], "muted": t["muted"], "success": t["success"], "danger": t["danger"],
+        "accent": acc["solid"], "accent_on_light": acc["on_light"]})
+    for key, src in (("main", t.get("font_main")), ("display", t.get("font_display"))):
+        if src and Path(src).is_file():
+            dst = Path(out) / "fonts" / Path(src).name
+            if not dst.exists() or dst.stat().st_size != Path(src).stat().st_size:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(src, dst)
+            item["fonts"][key] = rel_url(out, dst)
+    return item
+
+
+def load_style(lib, out):
+    """<библиотека>/_каталог/style.json → данные вкладки «Стиль»: форматы (темы из reel.settings*.json),
+    схемы сцен прямоугольниками (где экран, где камера — туда графику не ставим), правила движения.
+    Нет файла — None, вкладки нет."""
+    p = Path(lib) / CATALOG / STYLE
+    if not p.exists():
+        return None
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    return {"formats": [_format_style(f.get("name") or "формат", f.get("settings"), out)
+                        for f in raw.get("formats") or [] if isinstance(f, dict)],
+            "scenes": [sc for sc in raw.get("scenes") or [] if isinstance(sc, dict)],
+            "motion": [str(m) for m in raw.get("motion") or []]}
+
+
 # ── сборка ───────────────────────────────────────────────────────────────────
 
 def card(lib, out, entry, no, tpl_info, media, section=""):
@@ -415,7 +464,7 @@ def build(lib, out=None, use_ffmpeg=None, tpl_info=None, workers=6):
     tabs = {"v": sum(a["tab"] == "v" for a in items), "h": sum(a["tab"] == "h" for a in items)}
     data = {"version": 1, "built": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "library": lib.name, "count": len(items), "tabs": tabs, "sections": sections["order"],
-            "assets": items}
+            "style": load_style(lib, out), "assets": items}
     write_json(out / "data.json", data)
     html = out / "index.html"
     html.write_text(render_html(data), encoding="utf-8")
