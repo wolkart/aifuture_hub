@@ -78,6 +78,26 @@ def _at(v):
         raise ValueError(f"якорь «{v}»: в образце только секунды") from None
 
 
+def last_anchor(obj, key=None):
+    """Самый поздний момент в слотах: числа на ключах at, *_at, *_from, *_to (во вложенных тоже)."""
+    if isinstance(obj, dict):
+        return max([last_anchor(v, k) for k, v in obj.items()] + [0.0])
+    if isinstance(obj, list):
+        return max([last_anchor(v, key) for v in obj] + [0.0])
+    if key and (key == "at" or key.endswith(("_at", "_from", "_to"))) \
+            and isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        return float(obj)
+    return 0.0
+
+
+def card_preview_t(slots, dur):
+    """Кадр-обложка: карточка уже собрана — после последнего якоря, но до ухода; якорей нет — 0,6 длины."""
+    last = last_anchor(slots)
+    if not last:
+        return round(dur * 0.6, 2)
+    return round(min(dur - CARD_TAIL - 0.3, last + 0.35), 2)
+
+
 def build_card_project(sample, theme, out_dir):
     """Карточка /reel на тёмном фоне темы → index.html в out_dir. → meta (без hash)."""
     out_dir = Path(out_dir)
@@ -91,7 +111,8 @@ def build_card_project(sample, theme, out_dir):
     page = hf.page(css, "\n".join(body), "\n".join(js), dur, fonts,
                    bg=f"linear-gradient(180deg, {bg[0]} 0%, {bg[-1]} 100%)")
     (out_dir / "index.html").write_text(page, encoding="utf-8")
-    return {"duration": dur, "size": [hf.W, hf.H], "layout": "full", "preview_t": round(dur * 0.6, 2),
+    return {"duration": dur, "size": [hf.W, hf.H], "layout": "full",
+            "preview_t": card_preview_t(sample.get("slots") or {}, dur),
             "events": [{"t": CARD_IN, "what": "карточка появляется"},
                        {"t": round(dur - CARD_TAIL - 0.16, 2), "what": "карточка уходит"}]}
 

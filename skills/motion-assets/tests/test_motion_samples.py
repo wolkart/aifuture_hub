@@ -63,3 +63,14 @@ def test_broken_sample_reported_not_fatal(tmp_path, theme, fake_gsap):
     bad = {"id": "card-nope", "source": "card", "template": "нет-такого"}
     res = samples.render_all([bad, CHIPS], theme, tmp_path, renderer=fake_render([]))
     assert res["rendered"] == ["card-chips"] and res["errors"][0][0] == "card-nope"
+
+
+def test_card_preview_after_last_anchor(tmp_path, theme, fake_gsap):
+    s = {"id": "card-chips", "template": "chips", "duration": 3.5,
+         "slots": {"title": "x", "groups": [{"label": "g", "label_at": 0.4,
+                                             "chips": [{"text": "a", "at": 1.2}, {"text": "b", "at": 2.0}]}]}}
+    assert samples.build_card_project(s, theme, tmp_path / "a")["preview_t"] == 2.35
+    late = dict(s, slots={"title": "x", "groups": [{"label": "g", "chips": [{"text": "a", "at": 3.4}]}]})
+    assert samples.build_card_project(late, theme, tmp_path / "b")["preview_t"] == 3.1    # не позже ухода
+    bare = dict(s, slots={"title": "x"})
+    assert samples.build_card_project(bare, theme, tmp_path / "c")["preview_t"] == 2.1    # 0,6 длины
