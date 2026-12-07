@@ -797,6 +797,40 @@ details.ev button { border: 0; background: none; padding: 0; color: var(--accent
 .empty { text-align: center; color: var(--ink-2); padding: 60px 0; }
 footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
 
+/* вкладки */
+.tabs { display: inline-flex; gap: 2px; background: var(--chip); border: 1px solid var(--line); border-radius: 12px; padding: 3px; align-self: center; }
+.tab { border: 0; background: none; border-radius: 9px; padding: 6px 14px; font-size: 14px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.tab i { font-style: normal; font: 11px var(--mono); color: var(--ink-3); margin-left: 6px; }
+.tab[aria-selected="true"] { background: var(--chip-on); color: var(--chip-on-ink); }
+.tab[aria-selected="true"] i { color: inherit; opacity: .7; }
+.hint { margin: 0 0 18px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; }
+.grid.wide { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+.grid.wide .media { aspect-ratio: 16 / 9; }
+
+/* стиль */
+.style { display: grid; gap: 30px; padding-bottom: 48px; }
+.sblock h3 { margin: 0 0 12px; font-size: 18px; letter-spacing: -.01em; }
+.sblock > p { margin: -6px 0 12px; color: var(--ink-2); font-size: 14px; }
+.fmts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
+.fmt { background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); padding: 18px; display: grid; gap: 14px; align-content: start; }
+.fmt-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.fmt-head b { font-size: 17px; }
+.fmt-head span { color: var(--ink-3); font: 12px var(--mono); }
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+.swatch { display: grid; gap: 4px; font: 11px/1.3 var(--mono); color: var(--ink-2); }
+.swatch i { display: block; height: 44px; border-radius: 10px; border: 1px solid var(--line); }
+.swatch b { font: 600 12px var(--sans); color: var(--ink); }
+.gbar { height: 26px; border-radius: 8px; }
+.fsample { border-radius: 12px; padding: 16px 18px; color: #fff; }
+.fsample .f1 { font-size: 26px; font-weight: 800; line-height: 1.15; }
+.fsample .f2 { font-size: 36px; font-weight: 700; line-height: 1.05; margin-top: 8px; }
+.fsample small { display: block; font: 11px var(--mono); opacity: .6; margin-top: 10px; }
+.scene { background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); padding: 18px; max-width: 980px; }
+.scene svg { width: 100%; height: auto; display: block; border-radius: 10px; }
+.scene ul, .motion { margin: 12px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; }
+.motion { background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); padding: 18px 18px 18px 36px; max-width: 980px; margin: 0; }
+.motion li { margin: 5px 0; }
+
 @media (max-width: 640px) {
   .wrap { padding: 0 16px; }
   header.top { padding-top: 20px; }
@@ -812,6 +846,11 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
 <header class="top wrap">
   <div class="head-row">
     <h1>Каталог приёмов</h1>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Формат">
+      <button class="tab" type="button" role="tab" data-tab="v">Вертикаль<i></i></button>
+      <button class="tab" type="button" role="tab" data-tab="h">Горизонталь<i></i></button>
+      <button class="tab" type="button" role="tab" data-tab="style">Стиль</button>
+    </nav>
     <span class="count" id="count"></span>
     <span class="spacer"></span>
     <select class="sort" id="sort" aria-label="Порядок">
@@ -822,18 +861,20 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
     </select>
   </div>
 </header>
-<div class="searchbar"><div class="wrap">
+<div class="searchbar" id="searchbar"><div class="wrap">
   <label class="search">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input id="q" type="search" placeholder="Номер, слово, тег, событие…" autocomplete="off" aria-label="Поиск">
     <kbd>/</kbd>
   </label>
 </div></div>
-<div class="wrap"><div class="filters" id="filters"></div></div>
-<main class="wrap">
+<div class="wrap" id="filterwrap"><div class="filters" id="filters"></div></div>
+<main class="wrap" id="main">
+  <p class="hint" id="hint" hidden></p>
   <div class="grid" id="grid"></div>
   <div class="empty" id="empty" hidden>Ничего не нашлось. <button class="reset" id="reset2">Сбросить фильтры</button></div>
 </main>
+<section class="style wrap" id="style" hidden></section>
 <footer id="foot"></footer>
 <script id="data" type="application/json">__DATA__</script>
 <script>
@@ -855,21 +896,27 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
     return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
   };
   const RU = {
-    kind: { scene: 'сцена', broll: 'б-ролл', overlay: 'оверлей' },
+    kind: { scene: 'сцена', broll: 'б-ролл', overlay: 'оверлей', sample: 'образец' },
     layout: { full: 'весь экран', half: 'половина', overlay: 'оверлей' },
     theme: { dark: 'тёмная', light: 'светлая' },
   };
+  const SECT = DATA.sections || [];
+  const SECT_TITLE = Object.fromEntries(SECT.map(x => [x.key, x.title]));
+  const SECT_ORDER = Object.fromEntries(SECT.map((x, i) => [x.key, i]));
+  const HINT_H = 'Горизонтальной графики пока мало. Шаблоны wide_* сделаны под говорящую голову; ' +
+    'графика под скринкаст с камерой справа — следующий шаг.';
   const GROUPS = [
+    { key: 'section', label: 'раздел', get: a => [a.section || ''], ordered: true },
     { key: 'kind', label: 'тип', get: a => [a.kind] },
     { key: 'layout', label: 'раскладка', get: a => [a.layout] },
-    { key: 'format', label: 'формат', get: a => [a.format] },
     { key: 'theme', label: 'тема', get: a => [a.theme] },
     { key: 'group', label: 'приём', get: a => [a.group] },
     { key: 'tag', label: 'теги', get: a => a.tags, top: 16 },
   ];
-  const name = (key, v) => (RU[key] && RU[key][v]) || v;
+  const name = (key, v) => key === 'section' ? (SECT_TITLE[v] || (v ? v : 'без раздела'))
+    : (RU[key] && RU[key][v]) || v;
   const sel = Object.fromEntries(GROUPS.map(g => [g.key, new Set()]));
-  let query = '', tagsOpen = false, current = null;
+  let query = '', tagsOpen = false, current = null, tab = 'v';
 
   A.forEach(a => {
     a.hay = norm(['№' + a.no, a.id, a.title, a.about, a.group, a.when, a.tags.join(' '),
@@ -908,7 +955,7 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
       media.append(img);
     }
     if (a.note) media.append(el('span', 'note', a.note));
-    media.append(el('span', 'badge', name('layout', a.layout) + ' · ' + a.format));
+    media.append(el('span', 'badge', (a.kind === 'sample' ? 'образец' : name('layout', a.layout)) + ' · ' + a.format));
     media.append(el('span', 'dur', sec(a.duration) + ' с'));
     card.append(media);
 
@@ -962,7 +1009,7 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
     const ask = el('button', 'ask', 'скопировать запрос');
     ask.type = 'button';
     ask.title = 'Номер, шаблон и id — в буфер; допиши, что поменять, и отправь Claude';
-    ask.addEventListener('click', () => copyText('№' + a.no + (a.tpl_id ? ' · шаблон ' + a.tpl_id : '') + ' · ' + a.id + ' — ', ask));
+    ask.addEventListener('click', () => copyText('№' + a.no + (a.tpl_id ? (a.kind === 'sample' ? ' · образец ' : ' · шаблон ') + a.tpl_id : '') + ' · ' + a.id + ' — ', ask));
     files.append(ask);
     a.files.forEach(f => {
       const l = el('a', '', f.label);
@@ -1023,6 +1070,7 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
   // ── фильтры ──
   const qwords = () => norm(query).split(/\s+/).filter(Boolean);
   function match(a, skip) {
+    if (a.tab !== tab) return false;
     const q = query.trim();
     const num = q.match(/^№?\s*(\d+)$/);
     if (num) { if (a.no !== +num[1]) return false; }
@@ -1041,8 +1089,10 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
   }
   function values(g) {
     const c = new Map();
-    A.forEach(a => g.get(a).forEach(v => c.set(v, (c.get(v) || 0) + 1)));
-    return [...c.entries()].sort((x, y) => y[1] - x[1] || String(x[0]).localeCompare(String(y[0]), 'ru'));
+    A.forEach(a => { if (a.tab === tab) g.get(a).forEach(v => c.set(v, (c.get(v) || 0) + 1)); });
+    const rank = v => (v in SECT_ORDER ? SECT_ORDER[v] : v ? 900 : 999);
+    return [...c.entries()].sort(g.ordered ? (x, y) => rank(x[0]) - rank(y[0])
+      : (x, y) => y[1] - x[1] || String(x[0]).localeCompare(String(y[0]), 'ru'));
   }
   function renderFilters() {
     const box = $('#filters');
@@ -1093,7 +1143,15 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
     long: (x, y) => y.duration - x.duration || x.no - y.no,
   };
   function update() {
+    const styleOn = tab === 'style';
+    ['#searchbar', '#filterwrap', '#main'].forEach(s => { $(s).hidden = styleOn; });
+    $('#style').hidden = !styleOn;
+    document.querySelectorAll('#tabs .tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
+    if (styleOn) { renderStyle(); $('#count').textContent = ''; return; }
+    $('#hint').hidden = !(tab === 'h' && ((DATA.tabs || {}).h || 0) < 10);
+    $('#hint').textContent = HINT_H;
     const grid = $('#grid');
+    grid.classList.toggle('wide', tab === 'h');
     const order = [...A].sort(SORTS[$('#sort').value] || SORTS.no);
     const same = order.every((a, i) => grid.children[i] === cards.get(a.no));
     let shown = 0;
@@ -1106,9 +1164,10 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
       if (!same) grid.append(c);
       c.querySelectorAll('.tag').forEach(t => t.classList.toggle('on', sel.tag.has(t.dataset.tag)));
     });
-    $('#count').textContent = shown === A.length
-      ? A.length + ' ' + plural(A.length, 'приём', 'приёма', 'приёмов')
-      : 'показано ' + shown + ' из ' + A.length;
+    const total = A.filter(a => a.tab === tab).length;
+    $('#count').textContent = shown === total
+      ? total + ' ' + plural(total, 'приём', 'приёма', 'приёмов')
+      : 'показано ' + shown + ' из ' + total;
     $('#empty').hidden = shown > 0;
     renderFilters();
   }
@@ -1116,6 +1175,121 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
     query = ''; $('#q').value = '';
     GROUPS.forEach(g => sel[g.key].clear());
     update();
+  }
+
+  // ── вкладки ──
+  function setTab(t) {
+    if (t === tab) return;
+    if (current && !current.paused) current.pause();
+    tab = t;
+    GROUPS.forEach(g => sel[g.key].clear());
+    history.replaceState(null, '', '#' + t);
+    update();
+  }
+  document.querySelectorAll('#tabs .tab').forEach(b => {
+    const n = (DATA.tabs || {})[b.dataset.tab];
+    if (n != null) $('i', b).textContent = n;
+    if (b.dataset.tab === 'style' && !DATA.style) b.hidden = true;
+    b.addEventListener('click', () => setTab(b.dataset.tab));
+  });
+
+  // ── стиль ──
+  const SW = [['bg_dark', 'фон тёмный'], ['bg_light', 'фон светлый'], ['text_dark', 'текст на светлом'],
+    ['secondary', 'второй цвет'], ['muted', 'приглушённый'], ['success', 'успех'], ['danger', 'тревога'],
+    ['accent', 'акцент'], ['accent_on_light', 'акцент на светлом']];
+  const paint = v => Array.isArray(v) ? (v.length > 1 ? 'linear-gradient(180deg,' + v.join(',') + ')' : v[0]) : v;
+  let styleDone = false;
+  function renderStyle() {
+    if (styleDone || !DATA.style) return;
+    styleDone = true;
+    const box = $('#style'), S = DATA.style;
+    const faces = [];
+    if (S.formats.length) {
+      const blk = el('div', 'sblock');
+      blk.append(el('h3', '', 'Форматы роликов'));
+      blk.append(el('p', '', 'Цвета и шрифты берутся из настроек /reel; у каждого формата свой акцент.'));
+      const grid = el('div', 'fmts');
+      S.formats.forEach((f, i) => {
+        const c = el('div', 'fmt');
+        const h = el('div', 'fmt-head');
+        h.append(el('b', '', f.name), el('span', '', f.missing ? 'файл настроек не найден' : 'акцент: ' + f.accent));
+        c.append(h);
+        if (!f.missing) {
+          const sw = el('div', 'sw');
+          SW.forEach(([k, label]) => {
+            const v = f.colors[k];
+            if (!v) return;
+            const s = el('div', 'swatch');
+            const dot = el('i'); dot.style.background = paint(v);
+            s.append(dot, el('b', '', label), document.createTextNode([].concat(v).join(' → ')));
+            sw.append(s);
+          });
+          c.append(sw);
+          if (f.gradient) {
+            const g = el('div', 'gbar'); g.style.background = paint(f.gradient);
+            c.append(g);
+          }
+          const fs = el('div', 'fsample');
+          fs.style.background = paint(f.colors.bg_dark);
+          const m = 'FMain' + i, d = 'FDisp' + i;
+          if (f.fonts.main) faces.push('@font-face{font-family:"' + m + '";src:url("' + f.fonts.main + '");font-weight:100 900}');
+          if (f.fonts.display) faces.push('@font-face{font-family:"' + d + '";src:url("' + f.fonts.display + '");font-weight:100 900}');
+          const t1 = el('div', 'f1', 'Свой бот за вечер — без кода');
+          t1.style.fontFamily = '"' + m + '", var(--sans)';
+          const t2 = el('div', 'f2', '×10 · 300 ₽ · 24/7');
+          t2.style.fontFamily = '"' + d + '", var(--sans)';
+          t2.style.color = f.colors.accent;
+          fs.append(t1, t2, el('small', '', 'основной · цифры и крупно'));
+          c.append(fs);
+        }
+        grid.append(c);
+      });
+      blk.append(grid);
+      box.append(blk);
+    }
+    if (faces.length) { const st = document.createElement('style'); st.textContent = faces.join('\n'); document.head.append(st); }
+    S.scenes.forEach(sc => {
+      const blk = el('div', 'sblock');
+      blk.append(el('h3', '', 'Сцена: ' + sc.name));
+      const wrap = el('div', 'scene');
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 ' + sc.w + ' ' + sc.h);
+      const mk = (tag, attrs, text) => {
+        const n = document.createElementNS(NS, tag);
+        Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+        if (text != null) n.textContent = text;
+        svg.append(n);
+        return n;
+      };
+      mk('rect', { x: 0, y: 0, width: sc.w, height: sc.h, fill: '#1b2a6b' });
+      const COL = { screen: ['#7ea4ff', .18, ''], face: ['#ff8a5c', .3, '18 12'] };
+      const ul = el('ul');
+      (sc.rects || []).forEach(r => {
+        const [col, op, dash] = COL[r.kind] || ['#c9ced8', .15, ''];
+        mk('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 18, fill: col, 'fill-opacity': op,
+                     stroke: col, 'stroke-width': 6, 'stroke-dasharray': dash });
+        mk('text', { x: r.x + 28, y: r.y + 64, fill: '#fff', 'font-size': 44, 'font-weight': 700,
+                     'font-family': 'system-ui, sans-serif' }, r.label);
+        mk('text', { x: r.x + 28, y: r.y + 112, fill: '#fff', 'fill-opacity': .7, 'font-size': 30,
+                     'font-family': 'ui-monospace, monospace' }, r.x + ',' + r.y + ' · ' + r.w + '×' + r.h);
+        ul.append(el('li', '', r.label + ': x ' + r.x + '–' + (r.x + r.w) + ', y ' + r.y + '–' + (r.y + r.h) +
+          (r.kind === 'face' ? ' — графику сюда не ставим' : '')));
+      });
+      mk('text', { x: sc.w - 24, y: sc.h - 24, fill: '#fff', 'fill-opacity': .5, 'font-size': 28, 'text-anchor': 'end',
+                   'font-family': 'ui-monospace, monospace' }, sc.w + '×' + sc.h);
+      wrap.append(svg, ul);
+      blk.append(wrap);
+      box.append(blk);
+    });
+    if (S.motion.length) {
+      const blk = el('div', 'sblock');
+      blk.append(el('h3', '', 'Как двигается'));
+      const ol = el('ul', 'motion');
+      S.motion.forEach(m => ol.append(el('li', '', m)));
+      blk.append(ol);
+      box.append(blk);
+    }
   }
 
   $('#q').addEventListener('input', e => { query = e.target.value; update(); });
@@ -1127,11 +1301,14 @@ footer { color: var(--ink-3); font: 12px var(--mono); padding: 10px 24px 40px; }
   });
   $('#foot').textContent = 'собран ' + DATA.built + ' · ' + DATA.library + ' · ' + A.length + ' ' +
     plural(A.length, 'ассет', 'ассета', 'ассетов') + ' · номер постоянный: ссылка на приём — #n<номер>';
-  update();
 
   const m = location.hash.match(/^#n(\d+)$/);
-  if (m && cards.has(+m[1])) {
-    const c = cards.get(+m[1]);
+  const byNo = m && A.find(a => a.no === +m[1]);
+  const h = location.hash.slice(1);
+  tab = byNo ? byNo.tab : (h === 'h' || (h === 'style' && DATA.style)) ? h : 'v';
+  update();
+  if (byNo) {
+    const c = cards.get(byNo.no);
     c.scrollIntoView({ block: 'center' });
     c.classList.add('flash');
     setTimeout(() => c.classList.remove('flash'), 1600);

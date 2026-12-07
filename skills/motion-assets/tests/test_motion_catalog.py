@@ -398,3 +398,17 @@ def test_no_style_file(tmp_path):
     catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
     data = json.loads((lib / "_каталог" / "data.json").read_text(encoding="utf-8"))
     assert data["style"] is None
+
+
+def test_page_has_tabs_sections_and_style(tmp_path):
+    lib = make_lib(tmp_path, [scene(), scene("wide-num", template="wide_number")])
+    write_sections(lib, {"sections": [{"key": "hook", "title": "Хук и бренд"}], "map": {"tg-coin": "hook"}})
+    (lib / "_каталог" / "style.json").write_text(json.dumps({"formats": [], "scenes": [], "motion": ["x"]}),
+                                                encoding="utf-8")
+    catalog.build(lib, use_ffmpeg=False, tpl_info=TPL)
+    html = (lib / "_каталог" / "index.html").read_text(encoding="utf-8")
+    assert 'id="tabs"' in html and 'id="style"' in html and 'id="hint"' in html
+    for hook in ("data-tab=\"v\"", "data-tab=\"h\"", "data-tab=\"style\"", "key: 'section'"):
+        assert hook in html
+    assert "key: 'format'" not in html          # формат — это вкладки, а не ряд фильтров
+    assert not re.search(r'(src|href)\s*=\s*"(https?:)?//', html)
