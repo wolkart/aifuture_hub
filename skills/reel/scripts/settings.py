@@ -24,6 +24,10 @@ WORD_ANIMS = {"приближение": "pop", "без_анимации": "none"
 # CTA ролика: кодовое слово в комменты (карточка cta) или 3D-концовка со ссылкой
 # (ассет end_card из motion-assets). В одном ролике одно из двух.
 CTA_TYPES = {"код": "code", "ссылка": "link", "code": "code", "link": "link"}
+# Вид карточек: тёмная панель (как было) или светлое стекло — тёмный текст на полупрозрачном белом.
+ACCENT_LOOKS = {"маркер": "marker", "цвет": "color", "marker": "marker", "color": "color"}
+TITLE_PLATES = {"стекло": "glass", "карточка": "card", "нет": None, "glass": "glass", "card": "card"}
+CARD_STYLES = {"стекло": "glass", "светлые": "glass", "glass": "glass", "тёмные": "dark", "dark": "dark"}
 
 # Нейтральная палитра на случай, если в файле чего-то нет. Свой стиль — в файле автора.
 DEFAULT_THEME = {
@@ -125,6 +129,7 @@ def resolve(raw, base_dir, accent_name=None, caption_style=None):
         "font_main": _path(base, fonts.get("основной")),
         "font_display": _path(base, _first(fonts, "цифры_и_крупно", "крупный")),
         "accent": accent(t, accent_name),
+        "cards": CARD_STYLES.get(str(t.get("карточки") or "").strip().lower(), "dark"),
     }
     c = raw.get("субтитры") or {}
     style = CAPTION_STYLES.get(caption_style or c.get("стиль") or "строки", "lines")
@@ -138,9 +143,13 @@ def resolve(raw, base_dir, accent_name=None, caption_style=None):
         "pop_from": float(c.get("приближение_с", 0.8)),
         "word_px": int(c.get("размер_слова_px", 72)),
         "line_px": int(c.get("размер_строки_px", 58)),
+        "karaoke": bool(c.get("подсветка_слова", True)),
         "top_px": int(c.get("верх_px") or {"word": 1250, "caps": 1300}.get(style, 1385)),
         "caps_px": int(c.get("размер_капс_px", 104)),
         "top_half_px": int(c.get("верх_на_half_px", 880)),
+        "top_window_px": int(c.get("верх_на_окне_px", 790)),
+        "accent_look": ACCENT_LOOKS.get(str(c.get("ударные_вид") or "").strip().lower(), "color"),
+        "title_plate": TITLE_PLATES.get(str(c.get("заголовок_подложка") or "").strip().lower()),
         "backing": {
             "color": back.get("цвет") or theme["bg_dark"][-1],
             "opacity": float(back.get("плотность", 0.6)),
@@ -192,6 +201,7 @@ def resolve(raw, base_dir, accent_name=None, caption_style=None):
             "layouts": e.get("раскладки") or ["full", "half"],
             "behind_text": bool(e.get("текст_за_головой", False)),
             "insert_len": [float(x) for x in (br.get("вставка_с") or [0.5, 1.8])],
+            "broll_window": bool(br.get("окно_на_точках", False)),
         },
         "folders": {
             "library": _path(base, folders.get("библиотека_ассетов")),
@@ -201,12 +211,23 @@ def resolve(raw, base_dir, accent_name=None, caption_style=None):
     }
 
 
+def merge(base, over):
+    """Глубокое слияние словарей: ключи формата перекрывают основу, вложенные — по ключам."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 def load(path=None, accent_name=None, caption_style=None):
     """Найти и прочитать настройки. Нет файла — None (скилл спрашивает минимум)."""
     p = find(path)
     if p is None or not p.exists():
         return None
     raw = json.loads(p.read_text(encoding="utf-8"))
+    if raw.get("основа"):  # формат поверх основных настроек: «основа» — файл, поверх него — свои ключи
+        base_p = (p.parent / raw["основа"]).expanduser()
+        raw = merge(json.loads(base_p.read_text(encoding="utf-8")), raw)
     s = resolve(raw, p.parent, accent_name, caption_style)
     s["path"] = p
     s["lessons"] = lessons_path(p)

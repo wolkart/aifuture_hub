@@ -98,6 +98,35 @@ def css(theme):
 .kb {{ display: flex; gap: 14px; margin-top: 22px; }}
 .btn {{ flex: 1; padding: 22px 10px; border-radius: 18px; text-align: center; font-size: 34px; font-weight: 700;
   background: rgba(255,255,255,0.08); border: 1.5px solid rgba(255,255,255,0.08); opacity: 0; }}
+""" + (glass_css(theme) if theme.get("cards") == "glass" else "")
+
+
+def glass_css(theme):
+    """Светлое стекло поверх базовых правил: тёмно-серый текст на полупрозрачном белом, акцент —
+    его вариант для светлого фона. Терминал остаётся тёмным: код читается на тёмном."""
+    ink, mut, sec = theme["text_dark"], theme["muted"], theme["secondary"]
+    acc, acc_l = theme["accent"]["solid"], theme["accent"]["on_light"]
+    panel = mix(theme["bg_dark"][0], theme["bg_dark"][-1], 0.5)
+    i = rgb(ink)
+    return f"""
+.card {{ background: rgba(255, 255, 255, 0.95); border: 1.5px solid rgba(255, 255, 255, 1); color: {ink};
+  border-radius: 36px; box-shadow: 0 18px 50px rgba(30, 60, 110, 0.22), 0 2px 6px rgba(30, 60, 110, 0.08); }}
+.card.term {{ background: rgba({rgb(panel)}, 0.92); border: 1.5px solid rgba(255, 255, 255, 0.12); color: #fff;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5); }}
+.sub {{ color: {mut}; }}
+.chip {{ background: rgba({rgb(acc_l)}, 0.10); border-color: rgba({rgb(acc_l)}, 0.35); color: {acc_l}; }}
+.chip.c {{ background: {acc}; border-color: {acc}; color: #fff; }}
+.lbl {{ color: {ink}; }}
+.tile {{ background: rgba({i}, 0.04); border: 1.5px solid rgba({i}, 0.08); }}
+.tile .tl {{ color: {ink}; }}
+.tile.ok {{ border-color: rgba({rgb(acc_l)}, 0.55); background: rgba({rgb(acc_l)}, 0.08); }}
+.tile.ok .ic {{ color: {acc_l}; }}
+.blk {{ background: rgba({i}, 0.05); }}
+.bar2 {{ background: rgba({i}, 0.12); }}
+.ai span {{ color: #fff; background: linear-gradient(90deg, {acc_l}, {sec}); }}
+.sched .r {{ border-top-color: rgba({i}, 0.08); }}
+.half {{ background: rgba({i}, 0.04); }}
+.btn {{ background: rgba({i}, 0.05); border-color: rgba({i}, 0.10); color: {ink}; }}
 """
 
 
@@ -106,7 +135,9 @@ class Ctx:
 
     def __init__(self, at, theme):
         self.at, self.theme, self.js, self.files = at, theme, [], []
-        self.light = mix(theme["secondary"], "#FFFFFF", 0.82)  # светлый текст в тон вторичного
+        self.glass = theme.get("cards") == "glass"
+        # текст «в тон вторичного»: на тёмной панели — светлый, на стекле — тёмно-серый
+        self.light = theme["text_dark"] if self.glass else mix(theme["secondary"], "#FFFFFF", 0.82)
 
     def card_in_out(self, cid, a, b):
         self.js.append(f'tl.fromTo("#{cid} .card", {{opacity: 0, y: -24, scale: 0.96}}, {{opacity: 1, y: 0, '
@@ -556,9 +587,131 @@ def t_cc_terminal(cid, a, b, s, c):
 
 
 
+def t_label(cid, a, b, s, c):
+    """Плашка-название рядом с головой («OpenCode», «Kimi Code»): маленькая полупрозрачная
+    пилюля с цветной точкой, без карточки на пол-экрана. Для разговорного формата — экран не
+    делится, лицо остаётся главным (автор, 2026-11-10). Слоты: text, sub?, x (центр, 540), y (верх, 330),
+    px (кегль, 40), icon? (файл значка бренда вместо точки), badge? (короткий факт-чип справа:
+    «★ 226 тыс.», «бесплатно»)."""
+    x, y, px = int(s.get("x", 540)), int(s.get("y", 330)), int(s.get("px", 40))
+    panel = mix(c.theme["bg_dark"][0], c.theme["bg_dark"][-1], 0.5)
+    dot = c.theme["accent"]["on_light" if c.glass else "solid"]
+    if c.glass:
+        ink = c.theme["text_dark"]
+        skin = ("background:rgba(255,255,255,0.95); border:1.5px solid rgba(255,255,255,0.95); "
+                "box-shadow:0 12px 32px rgba(30,60,110,0.22);")
+    else:
+        ink = "#FFFFFF"
+        skin = (f"background:rgba({rgb(panel)}, 0.72); border:1.5px solid rgba({rgb(c.theme['secondary'])}, 0.35); "
+                "box-shadow:0 10px 30px rgba(0,0,0,0.35);")
+    sub = (f'<div style="font-size:{int(px * 0.7)}px; font-weight:500; color:{c.theme["muted"]}; '
+           f'margin-top:2px">{esc(s["sub"])}</div>') if s.get("sub") else ""
+    ic = int(px * 1.1)
+    mark = (f'<img src="{c.file(cid, s["icon"])}" style="width:{ic}px; height:{ic}px; object-fit:contain">'
+            if s.get("icon") else
+            f'<i style="width:{int(px * 0.32)}px; height:{int(px * 0.32)}px; border-radius:50%; background:{dot}; display:inline-block"></i>')
+    badge = (f'<span style="margin-left:{int(px * 0.2)}px; padding:{int(px * 0.08)}px {int(px * 0.3)}px; border-radius:999px; '
+             f'font-size:{int(px * 0.62)}px; font-weight:700; color:{dot}; background:rgba({rgb(dot)}, 0.14); '
+             f'border:1.5px solid rgba({rgb(dot)}, 0.45)">{esc(s["badge"])}</span>') if s.get("badge") else ""
+    c.js.append(f'tl.fromTo("#{cid} .lab", {{opacity: 0, y: 10, scale: 0.94}}, {{opacity: 1, y: 0, scale: 1, '
+                f'duration: 0.22, ease: "back.out(1.6)"}}, {a:.3f});')
+    c.js.append(f'tl.to("#{cid} .lab", {{opacity: 0, y: -6, duration: 0.18, ease: "power1.in"}}, {max(a + 0.3, b - 0.18):.3f});')
+    return (f'<div class="lab" style="position:absolute; left:0; right:0; top:{y}px; text-align:center; opacity:0">'
+            f'<div style="display:inline-block; text-align:left; padding:{int(px * 0.32)}px {int(px * 0.6)}px; '
+            f'border-radius:{int(px * 0.5)}px; {skin} '
+            f'transform:translateX({x - 540}px)">'
+            f'<div style="display:flex; align-items:center; gap:{int(px * 0.32)}px; font-size:{px}px; font-weight:700; color:{ink}">'
+            f'{mark}{esc(s.get("text", ""))}{badge}</div>{sub}</div></div>')
+
+
+def image_width(path):
+    """Ширина картинки PNG/JPEG по заголовку файла (stdlib) — для обрезки скриншота в карточке."""
+    import struct
+    data = Path(str(path)).expanduser().read_bytes()
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">I", data[16:20])[0]
+    i = 2
+    while i < len(data) - 9:
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        mk = data[i + 1]
+        if mk in (0xC0, 0xC1, 0xC2):
+            return struct.unpack(">H", data[i + 7:i + 9])[0]
+        i += 2 + struct.unpack(">H", data[i + 2:i + 4])[0]
+    raise ValueError(f"не понял размер картинки: {path}")
+
+
+CHAIN = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" '
+         'stroke-linejoin="round" style="width:1em;height:1em;flex:none"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7'
+         'l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>')
+
+
+def profile_plate(cid, a, b, s, theme, img_src, src_w):
+    """Шапка профиля плашкой над головой — плоская вырезка из 3D-концовки: скриншот шапки (crop) в
+    стеклянной рамке, вкладка-подпись сверху, плашка ссылки выпрыгивает у места ссылки на скриншоте.
+    Экран не делится (автор, 2026-11-10: «вырезать из отбивки шапку, уменьшить, просто над головой»).
+    Общая для /reel (карточка profile_plate) и motion-assets (оверлей profile_plate) → (html, js[])."""
+    x0, y0, cw, ch = [float(v) for v in s["crop"]]
+    width = float(s.get("width", 500))
+    k = width / cw
+    hgt = ch * k
+    top = float(s.get("y", 120))
+    left = 540 - width / 2 + float(s.get("x", 540)) - 540
+    sec, acc = theme["secondary"], theme["accent"]["solid"]
+    lb = s.get("link_box")
+    if lb:
+        lx = (float(lb[0]) - x0) * k
+        ly = (float(lb[1]) + float(lb[3]) / 2 - y0) * k
+    else:
+        lx, ly = 18, hgt - 10
+    pill_px = int(s.get("pill_px", 34))
+    cap = esc(s.get("caption", "Ссылка в шапке профиля"))
+    html = (f'<div id="{cid}pp" style="position:absolute; left:{left:.1f}px; top:{top:.1f}px; width:{width:.1f}px; '
+            f'height:{hgt:.1f}px; opacity:0">'
+            f'<div style="position:absolute; inset:-9px; border-radius:30px; background:rgba(255,255,255,0.55); '
+            f'box-shadow:inset 0 0 0 2px rgba(255,255,255,0.9), inset 0 0 0 4px rgba({rgb(sec)},0.25), '
+            f'0 24px 60px rgba(0,0,0,0.45)"></div>'
+            f'<div style="position:absolute; inset:0; border-radius:22px; overflow:hidden; background:#FFFFFF">'
+            f'<img src="{img_src}" alt="" style="position:absolute; left:{-x0 * k:.1f}px; top:{-y0 * k:.1f}px; '
+            f'width:{src_w * k:.1f}px; max-width:none"></div>'
+            f'<div id="{cid}tab" style="position:absolute; left:50%; top:-34px; transform:translateX(-50%); white-space:nowrap; '
+            f'padding:6px 22px; border-radius:999px; font-size:26px; font-weight:700; color:#FFFFFF; '
+            f'background:rgba({rgb(mix(theme["bg_dark"][0], theme["bg_dark"][-1], 0.5))},0.9); '
+            f'border:1.5px solid rgba({rgb(sec)},0.5); opacity:0">{cap}</div>'
+            f'<div id="{cid}pl" style="position:absolute; left:{max(-14.0, lx - 10):.1f}px; top:{ly:.1f}px; '
+            f'transform:translateY(-50%); opacity:0">'
+            f'<div id="{cid}gl" style="position:absolute; inset:-6px; border-radius:999px; background:{acc}; '
+            f'filter:blur(18px); opacity:0"></div>'
+            f'<div style="position:relative; display:flex; align-items:center; gap:10px; padding:10px 24px; '
+            f'border-radius:999px; background:#FFFFFF; color:{mix(sec, "#000000", 0.25)}; font-size:{pill_px}px; '
+            f'font-weight:700; white-space:nowrap; box-shadow:0 0 0 3px {acc}, 0 16px 34px rgba(0,0,0,0.35)">'
+            f'{CHAIN}<span>{esc(s.get("link", ""))}</span></div></div></div>')
+    js = [f'tl.fromTo("#{cid}pp", {{opacity: 0, y: -26, scale: 0.92}}, {{opacity: 1, y: 0, scale: 1, duration: 0.34, '
+          f'ease: "back.out(1.5)"}}, {a:.3f});',
+          f'tl.fromTo("#{cid}tab", {{opacity: 0, y: 8}}, {{opacity: 1, y: 0, duration: 0.22, ease: "power2.out"}}, {a + 0.18:.3f});',
+          f'tl.fromTo("#{cid}pl", {{opacity: 0, scale: 0.55}}, {{opacity: 1, scale: 1, duration: 0.3, '
+          f'ease: "back.out(2.2)"}}, {a + 0.42:.3f});',
+          f'tl.fromTo("#{cid}gl", {{opacity: 0}}, {{opacity: 0.85, duration: 0.25, yoyo: true, repeat: 3, '
+          f'ease: "sine.inOut", immediateRender: false}}, {a + 0.7:.3f});',
+          f'tl.to("#{cid}pp", {{opacity: 0, y: -18, duration: 0.22, ease: "power1.in"}}, {max(a + 1.0, b - 0.22):.3f});']
+    return html, js
+
+
+def t_profile_plate(cid, a, b, s, c):
+    """Карточка /reel: шапка профиля + ссылка над головой. Слоты: profile (файл скриншота), crop [x, y, w, h],
+    link_box? [x, y, w, h], link, caption, width (500), y (120), x (540), pill_px (34)."""
+    src = s.get("profile")
+    if not src or not s.get("crop"):
+        raise ValueError(f"карточка {cid}: profile_plate нужны profile и crop")
+    html, js = profile_plate(cid, a, b, s, c.theme, c.file(cid, src), image_width(src))
+    c.js.extend(js)
+    return html
+
+
 TEMPLATES = {"filmstrip": t_filmstrip, "logos_cut": t_logos_cut, "sticker": t_sticker, "tiles": t_tiles, "terminal": t_terminal, "profile": t_profile, "chips": t_chips,
              "rewrite": t_rewrite, "rows": t_rows, "compare": t_compare, "buttons": t_buttons, "cta": t_cta,
-             "thought": t_thought, "chat": t_chat, "cc_terminal": t_cc_terminal}
+             "thought": t_thought, "chat": t_chat, "cc_terminal": t_cc_terminal, "label": t_label, "profile_plate": t_profile_plate}
 
 
 def build(cards, at, theme, track=1, files=None):
