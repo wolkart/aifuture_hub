@@ -73,20 +73,65 @@ def landscape_frame(mode, w, h, faces):
     return css, "blur", mapped
 
 
-def render_html(dur, zoom_rows, brolls, halves, seam_color, media_names, rolls=(), frame=("", ""), shifts=None):
+def accent_marks(text, color):
+    """«Меняет *одной фразой*» → html, *…* — акцентом."""
+    import html as _html
+    parts = _html.escape(text).split("*")
+    return "".join(f'<span style="color:{color}">{s}</span>' if i % 2 else s for i, s in enumerate(parts))
+
+
+def window_panel(n, r, theme):
+    """Б-ролл окном на доске: фон с точками на свою половину/весь кадр, окно со скруглением и тенью,
+    над окном — необязательные моно-подпись (tag) и заголовок (heading). → (panel_html, video_style)."""
+    h = 960 if r["layout"] == "half" else 1920
+    left, top, ww, wh = ins.window_box(*r["win"], r["layout"], heading=bool(r.get("heading")))
+    extra = ""
+    if r.get("tag"):
+        extra += (f'<div style="position:absolute; left:{left + 6}px; top:{top - 66}px; font: 500 30px Menlo, monospace; '
+                  f'color:{theme["muted"]}">{hf_escape(r["tag"])}</div>')
+    if r.get("heading"):
+        extra += (f'<div style="position:absolute; left:40px; right:40px; top:{top - 290}px; text-align:center; '
+                  f'font-weight:900; font-size:96px; line-height:1.02; letter-spacing:-0.03em; color:{theme["text_dark"]}">'
+                  f'{accent_marks(r["heading"], theme["accent"]["solid"])}</div>')
+    panel = (f'<div id="brw{n}" class="clip" data-start="{r["a"]:.3f}" data-duration="{r["b"] - r["a"]:.3f}" '
+             f'data-track-index="{10 + n % 2}" style="inset:auto; left:0; top:0; width:1080px; height:{h}px; '
+             f'background:{hf.dots_bg(theme)}; z-index:2">{extra}</div>')
+    style = (f"position:absolute; left:{left}px; top:{top}px; width:{ww}px; height:{wh}px; object-fit:cover; "
+             f"object-position:{r['pos']}; border-radius:28px; z-index:3; "
+             f"box-shadow:0 24px 60px rgba(30,40,70,0.25), 0 0 0 1.5px rgba(43,47,54,0.08)")
+    return panel, style
+
+
+def hf_escape(text):
+    import html as _html
+    return _html.escape(str(text))
+
+
+def render_html(dur, zoom_rows, brolls, halves, seam_color, media_names, rolls=(), frame=("", ""), shifts=None,
+                theme=None, fonts=None):
     js, body = [], []
     for r in zoom_rows:
         js += r["js"]
     for n, r in enumerate(brolls):
         h = 960 if r["layout"] == "half" else 1920
         rate = f' data-playback-rate="{r["rate"]:g}"' if r["rate"] != 1 else ""
+        win = bool(r.get("win")) and theme is not None
+        sel = f"#br{n}, #brw{n}" if win else f"#br{n}"
         if r.get("enter") == "down" and r["layout"] == "half":
-            js.append(f'tl.fromTo("#br{n}", {{y: -960}}, {{y: 0, duration: {ENTER_S}, ease: "power3.out"}}, '
+            js.append(f'tl.fromTo("{sel}", {{y: -960}}, {{y: 0, duration: {ENTER_S}, ease: "power3.out"}}, '
                       f'{r["a"]:.3f});')
+        if win:
+            panel, style = window_panel(n, r, theme)
+            body.append(panel)
+            if r.get("enter") != "down":   # окно влетает, как карточка (клац — в плане звуков)
+                js.append(f'tl.fromTo("#br{n}", {{opacity: 0, scale: 0.94}}, {{opacity: 1, scale: 1, duration: 0.22, '
+                          f'ease: "back.out(1.6)"}}, {r["a"]:.3f});')
+        else:
+            style = (f"position:absolute; left:0; top:0; width:1080px; height:{h}px; object-fit:cover; "
+                     f"object-position:{r['pos']}; z-index:2")
         body.append(f'<video id="br{n}" src="{media_names[n]}" data-start="{r["a"]:.3f}" '
                     f'data-duration="{r["b"] - r["a"]:.3f}" data-media-start="{r["in"]:.3f}"{rate} '
-                    f'data-track-index="{1 + n % 2}" muted playsinline style="position:absolute; left:0; top:0; '
-                    f'width:1080px; height:{h}px; object-fit:cover; object-position:{r["pos"]}; z-index:2"></video>')
+                    f'data-track-index="{1 + n % 2}" muted playsinline style="{style}"></video>')
     for k, (a, b) in enumerate(halves):
         dy = shifts[k] if shifts else HALF_Y
         slide = any(r.get("enter") == "down" and abs(r["a"] - a) < 0.02 for r in brolls)
@@ -95,6 +140,9 @@ def render_html(dur, zoom_rows, brolls, halves, seam_color, media_names, rolls=(
                       f'{a:.3f}); tl.set("#cam", {{y: 0}}, {b:.3f});')
         else:
             js.append(f'tl.set("#cam", {{y: {dy}}}, {a:.3f}); tl.set("#cam", {{y: 0}}, {b:.3f});')
+        if all(r.get("win") for r in brolls if r["layout"] == "half" and r["a"] < b and a < r["b"]) \
+                and theme is not None:
+            continue   # окно на доске: точки встык с кадром, без шва (макет 2026-12-09)
         body.append(f'<div id="seam{k}" class="clip" data-start="{a:.3f}" data-duration="{b - a:.3f}" '
                     f'data-track-index="3" style="position:absolute; left:0; top:956px; width:1080px; height:8px; '
                     f'background:{seam_color}; inset:auto; z-index:3"></div>')
@@ -125,7 +173,7 @@ def render_html(dur, zoom_rows, brolls, halves, seam_color, media_names, rolls=(
               f'data-track-index="9" playsinline muted></video>')
         css = css.replace("#reel { position: absolute; inset: 0; background: #000;",
                           "#reel { position: absolute; inset: 0; background: transparent;")
-    return hf.page(css, bg + cam + "\n" + "\n".join(body), "\n".join(js), dur, bg="#000")
+    return hf.page(css, bg + cam + "\n" + "\n".join(body), "\n".join(js), dur, fonts, bg="#000")
 
 
 def main():
@@ -155,6 +203,7 @@ def main():
         print(f"{'✗' if p['level'] == 'error' else '⚠'} {p['where']}: {p['text']}")
     if errors:
         raise SystemExit("build_main: в плане ошибки — правь plan.json (см. выше)")
+    ins.mark_windows(brolls, s["edit"]["broll_window"], hf.size)
 
     spans = [(a, min(bb, dur)) for a, bb in ins.spans_from_cutlist(json.loads(b.cutlist.read_text()))
              if a < dur] if b.cutlist.exists() else [(0.0, dur)]
@@ -190,9 +239,10 @@ def main():
         media.append(name)
     rolls = [(round(at(r["from"]), 3), float(r.get("dur", 0.75)), int(r.get("cycles", 4)))
              for r in plan.get("film_roll", [])]
-    hf.setup_project(b.main, s["theme"], [(src, name) for name, src in files.items()])
+    fonts = hf.setup_project(b.main, s["theme"], [(src, name) for name, src in files.items()])
     (b.main / "index.html").write_text(
-        render_html(dur, rows, brolls, halves, s["theme"]["bg_dark"][-1], media, rolls, frame, shifts),
+        render_html(dur, rows, brolls, halves, s["theme"]["bg_dark"][-1], media, rolls, frame, shifts,
+                    theme=s["theme"], fonts=fonts),
         encoding="utf-8")
     for ra, rd, cyc in rolls:
         print(f"кадр-лента: {ra:.2f}–{ra + rd:.2f} с, {cyc} прохода, всё быстрее")
@@ -201,7 +251,8 @@ def main():
         print(f"{r['i']:2d} {r['a']:6.2f}–{r['b']:6.2f} | {r['kind']:28s} | центр {r['origin']}")
     for r in brolls:
         word = wmod.first_at_or_after(words, r["a"], 0.3)
-        print(f"   {r['a']:6.2f}–{r['b']:6.2f} ({r['b'] - r['a']:.2f} с) {r['layout']:4s} | "
+        print(f"   {r['a']:6.2f}–{r['b']:6.2f} ({r['b'] - r['a']:.2f} с) {r['layout']:4s}"
+              f"{' окно' if r.get('win') else ''} | "
               f"{Path(str(r['path'])).name} @{r['in']:.1f}" + (f" ×{r['rate']:g}" if r["rate"] != 1 else "")
               + (f" | «{word['text']} …»" if word else ""))
     print(f"вставок {len(brolls)}, под б-роллами {ins.coverage(brolls, dur):.1f} с из {dur:.1f}")

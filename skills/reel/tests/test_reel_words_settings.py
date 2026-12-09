@@ -107,3 +107,17 @@ def test_scripts_compile_with_system_python():
     for f in sorted((Path(__file__).parent.parent / "scripts").glob("*.py")):
         r = subprocess.run([py, "-m", "py_compile", str(f)], capture_output=True, text=True)
         assert r.returncode == 0, f"{f.name}: {r.stderr.strip()[-300:]}"
+
+
+def test_format_file_overlays_base(settings_file):
+    """Файл формата («разговорный») с ключом «основа» перекрывает только свои ключи."""
+    import json
+    fmt = settings_file.parent / "reel.settings.fmt.json"
+    fmt.write_text(json.dumps({"основа": "reel.settings.json",
+                               "субтитры": {"стиль": "строки", "размер_строки_px": 44, "подсветка_слова": False},
+                               "музыка": {"уровень_LU_к_голосу": -22}}, ensure_ascii=False), encoding="utf-8")
+    s = settings.load(fmt)
+    assert s["captions"]["style"] == "lines" and s["captions"]["line_px"] == 44 and s["captions"]["karaoke"] is False
+    assert s["music"]["rel_lu"] == -22 and s["music"]["recipe"]["start"] == 9.0
+    assert s["dictionary"] == {"лего": "СЛОВО"} and s["edit"]["zoom_levels"] == [1.0, 1.2]
+    assert settings.load(settings_file)["captions"]["karaoke"] is True

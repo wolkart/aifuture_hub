@@ -59,8 +59,15 @@ def main():
         hidden, edges = behind_mod.hidden_windows(res), behind_mod.edges(res)
         print(f"за головой: окна {windows}")
 
-    brolls, card_items, _, problems = ins.resolve(plan.get("items", []), at, dur,
+    lib_dir = s["folders"]["library"]
+    library = None
+    if lib_dir and (Path(lib_dir) / "index.json").exists():
+        import json as _json
+        library = _json.loads((Path(lib_dir) / "index.json").read_text(encoding="utf-8"))
+    brolls, card_items, _, problems = ins.resolve(plan.get("items", []), at, dur, library, lib_dir,
+                                                 [b.export.parent] + list(s["folders"]["brolls"]),
                                                  insert_len=s["edit"]["insert_len"])
+    ins.mark_windows(brolls, s["edit"]["broll_window"], hf.size)   # б-ролл на доске → тёмные субтитры
     for p in problems:
         if "б-ролл" not in p["text"] and "ассет" not in p["text"]:
             print(f"{'✗' if p['level'] == 'error' else '⚠'} {p['where']}: {p['text']}")
@@ -70,8 +77,14 @@ def main():
     c_hidden, c_keys = captions.plan_keys(plan, at, dur)
     shown = captions.insert_words(captions.replace_words(words, plan.get("captions_replace")),
                                   captions.plan_inserts(plan, at))
+    base_src = b.base if b.base.exists() else b.roughcut
+    if s["captions"].get("title_plate") == "glass":
+        s["captions"]["glass_src"] = "base.mp4"   # размытый кадр под стеклом крупных слов
     s_css, s_body, s_js, units = captions.build(shown, dur, s["captions"], theme, hidden + c_hidden, edges, halves,
-                                                plan.get("accent_words", []), c_keys)
+                                                plan.get("accent_words", []), c_keys,
+                                                light_windows=ins.window_spans(brolls))
+    if any('class="gl"' in x for x in s_body):
+        c_files.append((base_src, "base.mp4"))
     fonts = hf.setup_project(b.front, theme, extra=c_files)
     (b.front / "index.html").write_text(
         hf.page(c_css + s_css, "\n".join(c_body + s_body), "\n".join(c_js + s_js), dur, fonts),

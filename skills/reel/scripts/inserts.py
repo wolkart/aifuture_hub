@@ -2,7 +2,11 @@
 
 Пункты plan.json["items"] (якоря — см. words.at):
   {"kind": "broll", "from": <якорь>, "to": <якорь>, "asset": "<id из библиотеки>" | "file": "<путь>",
-   "in": 19.8, "rate": 1, "layout": "full"|"half", "pos": "50% 45%", "note": "что видно"}
+   "in": 19.8, "rate": 1, "layout": "full"|"half", "pos": "50% 45%", "note": "что видно",
+   "window": true|false, "heading": "Меняет *одной фразой*", "tag": "01 · nano banana"}
+      window — б-ролл окном на фоне-доске (по умолчанию — настройка «броллы.окно_на_точках»
+      для горизонтальных исходников); heading — заголовок над окном (*…* — акцентом), tag —
+      моноширинная подпись над окном. Оба необязательны.
   {"kind": "card", "template": "tiles", "from": <якорь>, "to": <якорь>, "slots": {...}}
   {"kind": "missing", "at": <якорь>, "want": "что хотелось показать"}
       → строка плана «нет ассета → карточка или motion-assets»; ассет на лету не изобретается.
@@ -161,6 +165,55 @@ def half_windows(brolls, gap=0.05):
         else:
             merged.append([r["a"], r["b"]])
     return merged
+
+
+WIN_W = 960                     # ширина окна б-ролла на доске (поля по 60 px)
+WIN_MAX_H = {"half": 640, "full": 1100}
+WIN_HALF_ZONE = (110, 750)      # окно в верхней половине: над ним подпись, под ним субтитры
+WIN_FULL_CY = 900               # центр окна на весь экран (ниже — субтитры)
+LANDSCAPE = 1.15                # шире этого — горизонтальный исходник
+
+
+def mark_windows(brolls, on, size):
+    """r["win"] = (w, h) исходника, если б-ролл идёт окном на доске, иначе None.
+    Пункт плана "window" перекрывает настройку on; по настройке окном идут только
+    горизонтальные исходники (вертикальные сцены motion-assets остаются на весь кадр).
+    size(path) → (w, h)."""
+    for r in brolls:
+        r["win"] = None
+        flag = r.get("window")
+        if flag is False or (flag is None and not on):
+            continue
+        p = r.get("path")
+        if not p or not Path(p).exists():
+            continue
+        w, h = size(p)
+        if flag is True or w > h * LANDSCAPE:
+            r["win"] = (w, h)
+    return brolls
+
+
+def window_box(w, h, layout, heading=False):
+    """(left, top, width, height) окна б-ролла на доске."""
+    ww = WIN_W
+    wh = round(ww * h / w)
+    cap = WIN_MAX_H.get(layout, WIN_MAX_H["full"])
+    if wh > cap:
+        wh, ww = cap, round(cap * w / h)
+    left = (1080 - ww) // 2
+    if layout == "half":
+        z0, z1 = WIN_HALF_ZONE
+        top = z0 + (z1 - z0 - wh) // 2
+    else:
+        top = WIN_FULL_CY - wh // 2
+        if heading:
+            top = max(top, 520)
+    return left, top, ww, wh
+
+
+def window_spans(brolls):
+    """Окна б-роллов на доске: [(a, b, layout)] — субтитрам: тёмный текст на светлом фоне."""
+    return [(r["a"], r["b"], r["layout"]) for r in brolls if r.get("win")]
 
 
 def coverage(brolls, dur):

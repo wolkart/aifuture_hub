@@ -1,3 +1,4 @@
+from pathlib import Path
 import re
 
 import pytest
@@ -38,6 +39,9 @@ SLOTS = {
              "reply": "Без проблем", "reply_at": "работает"},
     "cc_terminal": {"request": "Разбери, как это сделано", "type_from": "Без", "type_to": "сервер",
                     "lines": [{"text": "Думает…", "kind": "think", "at": "работает"}, {"text": "Готово", "kind": "ok"}]},
+    "label": {"text": "OpenCode", "sub": "открытый агент", "x": 540, "y": 330},
+    "profile_plate": {"profile": str(Path(__file__).parent / "data" / "profile.png"), "crop": [0, 1, 8, 4],
+                      "link_box": [1, 3, 4, 1], "link": "t.me/x", "caption": "Ссылка в шапке профиля"},
 }
 
 
@@ -151,3 +155,7 @@ def test_logos_cut_copies_icon_files(tmp_path, words, theme):
                                 "slots": {"icons": [str(ico)], "cut_at": "сам."}}], at, theme, files=files)
     assert files == [(str(ico), "c1-0.png")] and 'src="c1-0.png"' in body[0]
     assert any("scaleX: 1" in j for j in js)
+
+
+def test_image_width_reads_png_header():
+    assert cards.image_width(Path(__file__).parent / "data" / "profile.png") == 8

@@ -167,3 +167,11 @@ def size(path):
 def rgb(hex_color):
     h = hex_color.lstrip("#")
     return ", ".join(str(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+
+
+def dots_bg(theme):
+    """Фон «доска»: сетка точек на светлом серо-голубом (набор стиля «Основной», 2026-12-07) —
+    под б-роллами окном и под карточкой крупных слов. Значение CSS-свойства background."""
+    hi, lo = theme["bg_light"][0], theme["bg_light"][-1]
+    return (f"radial-gradient(circle, rgba({rgb(theme['text_dark'])}, 0.16) 2.4px, transparent 3px) 0 0 / 40px 40px, "
+            f"radial-gradient(ellipse at 50% 45%, {hi} 0%, {lo} 100%)")

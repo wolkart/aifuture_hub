@@ -27,6 +27,7 @@
 """
 import html
 
+from hf import dots_bg
 from words import norm
 
 MAXC = 21          # символов в строке стиля lines
@@ -178,12 +179,18 @@ def replace_words(words, mapping):
 
 def style_top(style, opts):
     """Высота стиля: из настроек, если это стиль настроек, иначе по умолчанию для стиля."""
-    return opts["top_px"] if style == opts["style"] else STYLE_TOP[style]
+    if style == opts["style"]:
+        return opts["top_px"]
+    if style == "title" and opts.get("title_plate"):
+        return PLATE_TOP   # карточка выше слов в воздухе: иначе задевает очки
+    return STYLE_TOP[style]
 
 
-def render_lines(pages, opts, theme, half_windows=(), track=3, prefix="r", top_of=None):
-    """→ (css, body[], js[])"""
+def render_lines(pages, opts, theme, half_windows=(), track=3, prefix="r", top_of=None, accent_words=()):
+    """→ (css, body[], js[]). Ударные слова (accent_words) — сплошным акцентом всё время, без градиента:
+    в строках градиент на мелком кегле читается грязно (автор, 2026-11-10: «выделять брендовым оранжевым»)."""
     acc = theme["accent"]["solid"]
+    accents = {norm(x) for x in accent_words}
     css = f"""
 .rail {{ position: absolute; left: 70px; right: 70px; top: {opts['top_px']}px; text-align: center; opacity: 0; }}
 .rail .ln {{ display: block; margin-bottom: 10px; }}
@@ -196,7 +203,8 @@ def render_lines(pages, opts, theme, half_windows=(), track=3, prefix="r", top_o
     for i, pg in enumerate(pages):
         pid = f"{prefix}{i}"
         lines = "".join('<div class="ln"><span class="box">'
-                        + " ".join(f'<span class="w">{fire(w["text"])}</span>' for w in ln)
+                        + " ".join('<span class="w"' + (f' style="color:{acc}"' if norm(w["text"]) in accents else "")
+                                   + f'>{fire(w["text"])}</span>' for w in ln)
                         + "</span></div>" for ln in pg["lines"])
         if in_half(pg["a"], pg["b"], half_windows):
             style = f' style="top:{opts["top_half_px"]}px"'
@@ -207,7 +215,7 @@ def render_lines(pages, opts, theme, half_windows=(), track=3, prefix="r", top_o
                     f'<div class="rail"{style}>{lines}</div></div>')
         js.append(f'tl.fromTo("#{pid} .rail", {{opacity: 0, y: 10}}, {{opacity: 1, y: 0, duration: 0.1, '
                   f'ease: "power2.out"}}, {pg["a"]:.3f});')
-        for k, w in enumerate(pg["ws"]):
+        for k, w in enumerate(pg["ws"] if opts.get("karaoke", True) else []):  # без подсветки — ровные белые строки
             js.append(f'tl.set(document.querySelectorAll("#{pid} .w")[{k}], {{color: "{acc}"}}, {w["start"]:.3f});')
             off = pg["ws"][k + 1]["start"] if k + 1 < len(pg["ws"]) else pg["b"]
             js.append(f'tl.set(document.querySelectorAll("#{pid} .w")[{k}], {{color: "#FFFFFF"}}, '
@@ -224,8 +232,11 @@ def accent_style(theme):
     return f' style="color:{a["solid"]}"'
 
 
-def render_words(beats, opts, theme, accent_words=(), half_windows=(), track=3, prefix="r", top_of=None):
-    """→ (css, body[], js[])"""
+def render_words(beats, opts, theme, accent_words=(), half_windows=(), track=3, prefix="r", top_of=None,
+                 light_windows=()):
+    """→ (css, body[], js[]). Ударные слова: «цвет» — буквы акцентом; «маркер» — белые на плашке
+    акцента (2026-12-09: синие буквы терялись на тёмном фоне). light_windows — [(a, b, layout)]
+    окна б-роллов на светлой доске: там слово тёмно-серое без пятна, на half — под окном."""
     bk = opts["backing"]
     o = bk["opacity"]
     stops = (f"{_rgba(bk['color'], o + 0.02)} 0%, {_rgba(bk['color'], o - 0.05)} 62%, "
@@ -239,9 +250,17 @@ def render_words(beats, opts, theme, accent_words=(), half_windows=(), track=3, 
   filter: blur({bk['blur_px']}px); }}
 .lm {{ display: inline-block; overflow: hidden; vertical-align: bottom; padding: 0 0.01em 0.08em; }}
 .lt {{ display: inline-block; }}
+.wd.onlight {{ color: {theme["text_dark"]}; text-shadow: none; }}
+.wd.onlight::before, .wd.nospot::before {{ display: none; }}
+.wd .mk {{ display: inline-block; color: #fff; background: {theme["accent"]["solid"]}; padding: 0.04em 0.32em 0.14em;
+  border-radius: 0.28em; box-shadow: 0 10px 30px rgba(0,0,0,0.35); transform: rotate(-2deg); text-shadow: none; }}
+.wd.onlight .mk {{ box-shadow: 0 10px 26px rgba(20,60,140,0.22); }}
 """
     accents = {norm(x) for x in accent_words}
-    acc_attr = accent_style(theme)
+    marker = opts.get("accent_look") == "marker"
+    acc_attr = ' class="mk"' if marker else accent_style(theme)
+    light_half = [(a, b) for a, b, lay in light_windows if lay == "half"]
+    light_full = [(a, b) for a, b, lay in light_windows if lay != "half"]
     body, js = [], []
     for i, bt in enumerate(beats):
         bid = f"{prefix}{i}"
@@ -254,11 +273,20 @@ def render_words(beats, opts, theme, accent_words=(), half_windows=(), track=3, 
             parts.append(f"<span{attr}>" + "".join(   # пробел внутри вставки — nbsp, иначе схлопнется
                 f'<span class="lm"><span class="lt">{"&nbsp;" if c == " " else html.escape(c)}</span></span>'
                 for c in t) + "</span>")
-        top = (opts["top_half_px"] + 20 if in_half(bt["a"], bt["b"], half_windows)
-               else (top_of(bt) if top_of else opts["top_px"]))
+        on_half = in_half(bt["a"], bt["b"], light_half)
+        if on_half:
+            top = opts.get("top_window_px", 790)
+        else:
+            top = (opts["top_half_px"] + 20 if in_half(bt["a"], bt["b"], half_windows)
+                   else (top_of(bt) if top_of else opts["top_px"]))
+        cls = "wd"
+        if on_half or in_half(bt["a"], bt["b"], light_full):
+            cls += " onlight"
+        if marker and all(norm(w["text"]) in accents for w in bt["ws"]):
+            cls += " nospot"   # плашка сама держит слово, пятно под ней — лишняя грязь
         body.append(f'<div id="{bid}" class="clip" data-start="{bt["a"]:.3f}" '
                     f'data-duration="{bt["b"] - bt["a"]:.3f}" data-track-index="{track}">'
-                    f'<div class="wcap" style="top:{top}px"><span class="wd" style="font-size:{fs}px">'
+                    f'<div class="wcap" style="top:{top}px"><span class="{cls}" style="font-size:{fs}px">'
                     f'{" ".join(parts)}</span></div></div>')
         if opts["anim"] == "wave":
             st = min(0.022, 0.16 / max(1, len(text)))
@@ -359,14 +387,90 @@ def title_pages(segs, dur, edges=()):
 TITLE_EM = 0.9      # ширина буквы Montserrat Black капсом, em (с запасом на Ю, Щ, Ж)
 
 
-def title_px(text, base=150, width=TITLE_W):
+def title_px(text, base=150, width=TITLE_W, em=TITLE_EM):
     """Кегль нижнего слова: base, но не шире кадра."""
     n = max(1, len(plain_text(text)))
-    return int(min(base, width / (TITLE_EM * n)))
+    return int(min(base, width / (em * n)))
+
+
+PLATE_X = 70           # поля карточки крупных слов от края кадра
+PLATE_TOP = 220        # верх карточки (над кепкой; без карточки заголовок стоит на 300)
+PLATE_EM = 0.62        # ширина строчной буквы Inter Tight Black, em (с запасом)
+GLASS_TRACK = 8        # дорожка размытой копии кадра под стеклом
+
+
+def cap_first(text):
+    """Первая буква — заглавная (карточка читается как заголовок; разметку [[…]] пропускает)."""
+    for i, ch in enumerate(text):
+        if ch.isalpha():
+            return text[:i] + ch.upper() + text[i + 1:]
+    return text
+
+
+def title_split(ws):
+    """Верхняя строка и нижняя (ударная): короткая связка перед последним словом уходит вниз
+    вместе с ним — «Впервые / в истории», а не «Впервые в / истории»."""
+    k = len(ws) - 1
+    if k >= 1 and norm(ws[k - 1]["text"]) in GLUE:
+        k -= 1
+    return ws[:k], ws[k:]
+
+
+def render_title_plate(pages, opts, theme, half_windows=(), track=3, prefix="t", top_of=None, px=None):
+    """Крупные слова на карточке-доске (2026-12-09): белые и синие слова в воздухе терялись на фоне
+    автора. «стекло» — под точками размытая копия кадра (передний слой прозрачный, backdrop-filter
+    видео не видит, поэтому кадр кладётся внутрь карточки сам); «карточка» — сплошная доска.
+    Текст тёмно-серый, нижняя строка — акцентом, первая буква заглавная. → (css, body[], js[])"""
+    base = px or 150
+    glass = opts.get("title_plate") == "glass" and opts.get("glass_src")
+    dots_op = 0.62 if glass else (0.9 if opts.get("title_plate") == "glass" else 1.0)
+    inner_w = 1080 - 2 * PLATE_X - 80
+    css = f"""
+.tp {{ position: absolute; left: {PLATE_X}px; right: {PLATE_X}px; border-radius: 36px; overflow: hidden; opacity: 0;
+  isolation: isolate; text-align: center; padding: 50px 40px 58px;
+  box-shadow: 0 30px 80px rgba(10,20,60,0.35); }}
+.tp::after {{ content: ""; position: absolute; inset: 0; border-radius: 36px;
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.7); }}
+.tp .gl {{ position: absolute; left: -{PLATE_X}px; width: 1080px; height: 1920px; object-fit: cover; z-index: -2;
+  filter: blur(28px) saturate(1.1); transform: scale(1.06); }}
+.tp .dt {{ position: absolute; inset: 0; z-index: -1; opacity: {dots_op}; background: {dots_bg(theme)}; }}
+.tp .l1 {{ display: block; font-weight: 800; font-size: {int(base * 0.64)}px; line-height: 1.02; letter-spacing: -0.03em;
+  color: {theme["text_dark"]}; }}
+.tp .l2 {{ display: block; font-weight: 900; line-height: 1.0; letter-spacing: -0.035em; color: {theme["accent"]["solid"]}; }}
+.tp .fire {{ color: {theme.get("danger", "#FF3B1F")}; }}
+"""
+    body, js = [], []
+    for i, pg in enumerate(pages):
+        pid = f"{prefix}{i}"
+        up, low = title_split(pg["ws"])
+        t1 = " ".join(w["text"] for w in up).rstrip(",.")
+        t2 = " ".join(w["text"] for w in low)
+        t2 = t2 if t2.endswith("...") else t2.rstrip(",.")
+        if t1:
+            t1 = cap_first(t1)
+        else:
+            t2 = cap_first(t2)
+        l2px = title_px(t2, int(base * 0.88), inner_w, em=PLATE_EM)
+        top = opts["top_half_px"] if in_half(pg["a"], pg["b"], half_windows) else (
+            top_of(pg) if top_of else PLATE_TOP)
+        gl = (f'<video class="gl" src="{opts["glass_src"]}" data-start="{pg["a"]:.3f}" '
+              f'data-duration="{pg["b"] - pg["a"]:.3f}" data-media-start="{pg["a"]:.3f}" '
+              f'data-track-index="{GLASS_TRACK + i % 2}" muted playsinline style="top:-{top}px"></video>'
+              if glass else "")
+        l1 = f'<span class="l1">{fire(t1)}</span>' if t1 else ""
+        body.append(f'<div id="{pid}" class="clip" data-start="{pg["a"]:.3f}" data-duration="{pg["b"] - pg["a"]:.3f}" '
+                    f'data-track-index="{track}"><div class="tp" style="top:{top}px">{gl}<div class="dt"></div>{l1}'
+                    f'<span class="l2" style="font-size:{l2px}px">{fire(t2)}</span></div></div>')
+        js.append(f'tl.fromTo("#{pid} .tp", {{opacity: 0, y: 24, scale: 0.92}}, {{opacity: 1, y: 0, scale: 1, '
+                  f'duration: 0.16, ease: "back.out(1.6)"}}, {pg["a"]:.3f});')
+    return css, body, js
 
 
 def render_title(pages, opts, theme, half_windows=(), track=3, prefix="t", top_of=None, px=None):
-    """Заголовок: верхние слова белые, последнее — крупнее градиентом акцента. → (css, body[], js[])"""
+    """Заголовок: верхние слова белые, последнее — крупнее градиентом акцента. → (css, body[], js[])
+    С настройкой «заголовок_подложка» — карточка-доска (render_title_plate)."""
+    if opts.get("title_plate"):
+        return render_title_plate(pages, opts, theme, half_windows, track, prefix, top_of, px)
     base = px or 150
     css = f"""
 .tt {{ position: absolute; left: 50px; right: 50px; text-align: center; opacity: 0; }}
@@ -480,7 +584,8 @@ def keyed_units(words, dur, opts, hidden=(), edges=(), keys=()):
     return parts, states
 
 
-def build(words, dur, opts, theme, hidden=(), edges=(), half_windows=(), accent_words=(), keys=()):
+def build(words, dur, opts, theme, hidden=(), edges=(), half_windows=(), accent_words=(), keys=(),
+          light_windows=()):
     """Субтитры целиком → (css, body[], js[], units) — units для отчёта. Строка обрывается там,
     где начинается окно без субтитров (иначе висит поверх плёнки или логотипов)."""
     edges = list(edges) + [a for a, _b in hidden if a > 0]
@@ -499,25 +604,28 @@ def build(words, dur, opts, theme, hidden=(), edges=(), half_windows=(), accent_
         # а следующее обычное слово — наверх; автор, 2026-10-17)
         tf = (lambda u, t0=part["t0"]: top_of({"a": max(u["a"], t0 + 1e-3)})) if keys else None
         if st == "word":
-            c, b, j = render_words(us, opts, theme, accent_words, half_windows, prefix=pre, top_of=tf)
+            c, b, j = render_words(us, opts, theme, accent_words, half_windows, prefix=pre, top_of=tf,
+                                   light_windows=light_windows)
         elif st == "caps":
             c, b, j = render_caps(us, opts, theme, half_windows, prefix=pre, top_of=tf, px=part["px"])
         elif st == "title":
             c, b, j = render_title(us, opts, theme, half_windows, prefix=pre, top_of=tf, px=part["px"])
         else:
-            c, b, j = render_lines(us, opts, theme, half_windows, prefix=pre, top_of=tf)
+            c, b, j = render_lines(us, opts, theme, half_windows, prefix=pre, top_of=tf, accent_words=accent_words)
         css_by[st] = c
         body += b
         js += j
         if part["enter"] in ("left", "right") and us:   # смахнул: строка влетает с края
             dx = -1150 if part["enter"] == "left" else 1150
-            js.append(f'tl.fromTo("#{pre}0 {CONTAINER[st]}", {{x: {dx}}}, {{x: 0, duration: 0.32, '
+            box = ".tp" if st == "title" and opts.get("title_plate") else CONTAINER[st]
+            js.append(f'tl.fromTo("#{pre}0 {box}", {{x: {dx}}}, {{x: 0, duration: 0.32, '
                       f'ease: "back.out(1.3)"}}, {us[0]["a"]:.3f});')
         for i, u in enumerate(us):   # переезд под жест: строка едет, а не прыгает
             for kt, _st, _tp, slide, *_r in states:
                 if slide and u["a"] < kt < u["b"]:
                     old, new = tf(u), top_of({"a": kt})
-                    js.append(f'tl.fromTo("#{pre}{i} {CONTAINER[st]}", {{y: 0}}, {{y: {new - old}, '
+                    box = ".tp" if st == "title" and opts.get("title_plate") else CONTAINER[st]
+                    js.append(f'tl.fromTo("#{pre}{i} {box}", {{y: 0}}, {{y: {new - old}, '
                               f'duration: {float(slide):.2f}, ease: "power2.inOut", immediateRender: false}}, '
                               f'{kt:.3f});')
         units += us
