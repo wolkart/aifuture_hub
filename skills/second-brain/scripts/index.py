@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python3 -I не до
 
 from vaultlib import iter_files, name_counts, nfc, read_text, resolve, utf8_stdio, vault_arg, wikilink, write_text
 
-SERVICE = {"index.md", "README.md", "_CLAUDE.md", "AGENTS.md", "About Me.md"}
+CORE = "Ядро.md"
+SERVICE = {"index.md", "README.md", "_CLAUDE.md", "AGENTS.md", "About Me.md", CORE}
 _FM = re.compile(r"^---\n(.*?)\n---\n?", re.S)
 _CARD_BLOCK = re.compile(r"<!-- заметки проекта: начало.*?<!-- заметки проекта: конец -->", re.S)
 
@@ -88,9 +89,11 @@ def build_index(root: Path, big: int = 30, today: str = None) -> str:
     c = _Catalog(root, big)
     exists = lambda d: (root / d).is_dir()
     L = ["---", f"date: {today or date.today().isoformat()}", "type: index", "tags: [index]",
-         "description: Каталог второго мозга — читать первым", "---", "",
+         "description: Каталог второго мозга — что есть и где лежит", "---", "",
          "# Каталог второго мозга", "",
-         "Читай первым. Проекты и знания — по строке на заметку, большие папки — строкой на папку.",
+         ("Сначала — [[Ядро]]: одна страница, что сейчас правда. Здесь — что ещё есть в мозге."
+          if resolve(root, CORE).is_file() else "Читай первым."),
+         "Проекты и знания — по строке на заметку, большие папки — строкой на папку.",
          "Правила — `_CLAUDE.md`. Пересобирается скриптом `index.py` скилла second-brain.", ""]
 
     L += ["## Обо мне", ""]

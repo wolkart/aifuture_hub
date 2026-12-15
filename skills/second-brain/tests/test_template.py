@@ -6,7 +6,7 @@ from pathlib import Path
 VAULT = Path(__file__).resolve().parent.parent / "templates" / "vault"
 BLOCK = Path(__file__).resolve().parent.parent / "templates" / "agents-block.md"
 
-FILES = ["_CLAUDE.md", "README.md", "About Me.md", "index.md", ".gitignore", ".gitattributes",
+FILES = ["_CLAUDE.md", "Ядро.md", "README.md", "About Me.md", "index.md", ".gitignore", ".gitattributes",
          ".claude/CLAUDE.md", ".obsidian/app.json", ".obsidian/templates.json",
          "templates/Карточка проекта.md"]
 DIRS = ["projects", "content", "wiki", "raw/входящее", "journal", "archive", "files"]
@@ -65,5 +65,18 @@ def test_agents_block():
     assert "<путь к мозгу>/index.md" in text
     assert "<путь к мозгу>/_CLAUDE.md" in text
     assert "Git в этой папке не трогай" in text
+    assert "\n@<путь к мозгу>/Ядро.md\n" in text, "ядро подключается своей строкой — иначе Claude Code его не загрузит"
+    assert "Сначала мозг" in text and "Не ищи" in text
     assert "## Память" not in text
     assert not re.search(r"\bвыше\b", text), "ссылка на соседний раздел — блок должен работать один"
+
+
+def test_core_template():
+    """Ядро — в пределах лимита, который проверяет сторож, и с теми разделами, что заполняет установка."""
+    import core_watch
+    text = read("Ядро.md")
+    assert core_watch.count_words(VAULT / "Ядро.md") < core_watch.LIMIT_WORDS / 3, "шаблону нужен запас под проекты"
+    for title in ("## Кто я", "## Проекты", "## Устарело", "## Где искать дальше"):
+        assert title in text, title
+    rules = read("_CLAUDE.md")
+    assert rules.index("`Ядро.md` — ядро мозга") < rules.index("`index.md` — каталог")

@@ -77,6 +77,14 @@ Get-ChildItem $HOME -Directory -Recurse -Depth 3 -Force -Filter .git -ErrorActio
 Как в `SKILL.md`, шаг 7. Ярлыки для Codex и OpenCode на Windows не ставятся — как подключить их
 без ярлыков, сказано в скилле agent-memory, «Установка», шаг 3, пункт «Windows».
 
+Сторож ядра — та же команда, но `python` вместо `python3`:
+
+```powershell
+python -I "<скилл>\scripts\install_core_watch.py" "<мозг>" --claude --codex
+```
+
+Python не ставили — сторожа нет, ядро агент обновляет по правилу.
+
 ## Фоновое сохранение
 
 ```powershell
