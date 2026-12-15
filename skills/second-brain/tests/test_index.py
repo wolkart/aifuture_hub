@@ -114,3 +114,10 @@ def test_other_top_folders(vault):
     text = build_index(vault, today=TODAY)
     assert "## Другие папки" in text
     assert "- `files/` — заметок: 1" in text and "- `Bases/` — заметок: 1" in text
+
+
+def test_core_is_named_first_and_not_listed(vault):
+    text = build_index(vault)
+    assert "Сначала — [[Ядро]]" in text and text.count("[[Ядро]]") == 1
+    (vault / "Ядро.md").unlink()
+    assert "[[Ядро]]" not in build_index(vault)
